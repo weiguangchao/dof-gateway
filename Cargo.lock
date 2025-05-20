@@ -538,6 +538,7 @@ dependencies = [
  "lazy_static",
  "mysql",
  "rocket",
+ "serde_json",
 ]
 
 [[package]]

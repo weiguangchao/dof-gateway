@@ -7,3 +7,4 @@ edition = "2024"
 rocket = { version = "0.5.1", features = ["json"] }
 mysql = "24.0.0"
 lazy_static = "1.4"
+serde_json = "1.0.140"

@@ -1,15 +1,16 @@
 use rocket::serde::{Serialize, json::Json};
+use serde_json::Value;
 
 #[derive(Serialize)]
 #[serde(crate = "rocket::serde")]
-pub struct Response<T> {
+pub struct Response {
     pub code: i32,
     pub message: String,
-    pub data: T,
+    pub data: Option<Value>,
 }
 
-impl<T> Response<T> {
-    pub fn new(code: i32, message: String, data: T) -> Self {
+impl Response {
+    pub fn new(code: i32, message: String, data: Option<Value>) -> Self {
         Self {
             code,
             message,
@@ -17,13 +18,11 @@ impl<T> Response<T> {
         }
     }
 
-    pub fn success(data: T) -> Json<Self> {
-        Json(Self::new(200, "success".to_string(), data))
+    pub fn success(data: Value) -> Json<Self> {
+        Json(Self::new(200, "success".to_string(), Some(data)))
     }
-}
 
-impl Response<()> {
-    pub fn error(message: &str) -> Json<Self> {
-        Json(Self::new(500, message.to_string(), ()))
+    pub fn error(message: String) -> Json<Self> {
+        Json(Self::new(500, message, None))
     }
 }
