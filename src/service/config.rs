@@ -6,6 +6,7 @@ use std::process;
 
 #[derive(Deserialize)]
 pub struct Config {
+    pub port: u16,
     pub mysql: MysqlConfig,
     pub secret_key: String,
 }

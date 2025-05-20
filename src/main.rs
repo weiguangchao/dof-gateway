@@ -14,10 +14,10 @@ async fn main() -> Result<(), rocket::Error> {
     env_logger::init();
 
     // 加载配置文件
-    get_config_service();
+    let config_service = get_config_service();
 
     let config = Config {
-        port: 8000,
+        port: config_service.get_config().port,
         ..Config::default()
     };
 
