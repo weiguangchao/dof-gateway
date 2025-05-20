@@ -15,7 +15,6 @@ async fn main() -> Result<(), rocket::Error> {
 
     // 加载配置文件
     let config_service = get_config_service();
-
     let config = Config {
         port: config_service.get_config().port,
         ..Config::default()
