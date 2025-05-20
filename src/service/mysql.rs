@@ -1,5 +1,6 @@
 // 创建MysqlService类
 use lazy_static::lazy_static;
+use log::error;
 use mysql::{OptsBuilder, Pool, PooledConn};
 use std::process;
 
@@ -20,7 +21,7 @@ impl MysqlService {
             .tcp_port(3306);
 
         let pool = Pool::new(opts).unwrap_or_else(|e| {
-            eprintln!("Failed to create MySQL connection pool: {}", e);
+            error!("Failed to create MySQL connection pool: {}", e);
             process::exit(1);
         });
         Self { pool }
@@ -28,7 +29,7 @@ impl MysqlService {
 
     pub fn get_conn(&self) -> PooledConn {
         self.pool.get_conn().unwrap_or_else(|e| {
-            eprintln!("Failed to get MySQL connection: {}", e);
+            error!("Failed to get MySQL connection: {}", e);
             process::exit(1);
         })
     }
