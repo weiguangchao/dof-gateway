@@ -16,7 +16,7 @@ impl MysqlService {
             // .pass(Some("uu5!^%jg"))
             .user(Some("root"))
             .pass(Some(""))
-            .db_name(Some("d_taiwan"))
+            .db_name(Some("d_taiwan")) // 默认数据库
             .tcp_port(3306);
 
         let pool = Pool::new(opts).unwrap_or_else(|e| {
