@@ -28,7 +28,7 @@ impl ConfigService {
         // 读取当前路径下的 JSON 文件
         let read_result = fs::read_to_string("config.json");
         if read_result.is_err() {
-            error!("读取配置文件失败 config.json");
+            error!("读取配置文件失败!!! 将config.json放到网关同级目录下");
             process::exit(0);
         }
         let content = read_result.unwrap();
@@ -36,7 +36,10 @@ impl ConfigService {
         // 反序列化为结构体
         let from_result = serde_json::from_str(&content);
         if from_result.is_err() {
-            error!("加载配置文件失败 config.json");
+            error!(
+                "加载配置文件失败!!! config.json内容有问题请检查json格式  {}",
+                content
+            );
             process::exit(0);
         }
 
