@@ -2,6 +2,7 @@ use crate::service::mysql::get_mysql_service;
 use lazy_static::lazy_static;
 use log::{debug, info, warn};
 use mysql::prelude::Queryable;
+
 pub struct LoginService {}
 
 impl LoginService {
@@ -10,15 +11,15 @@ impl LoginService {
     }
 
     pub fn register(&self, username: &str, password: &str) -> Result<String, String> {
+        info!("开始注册用户: {} 密码: {}", username, password);
+
         let mysql_service = get_mysql_service();
         let mut conn = mysql_service.get_conn();
-
         let query = format!(
             "SELECT accountname, password FROM d_taiwan.accounts WHERE accountname = '{}'",
             username
         );
         let result: Option<(String, String)> = conn.query_first(query).unwrap();
-
         if result.is_some() {
             warn!("用户已存在: {}", username);
             return Err("用户已存在".to_string());
@@ -28,11 +29,10 @@ impl LoginService {
         let uid: Option<i32> = conn
             .query_first("select UID from d_taiwan.accounts order by UID desc limit 1")
             .unwrap();
-
         if uid.is_some() {
             new_uid = uid.unwrap() + 1;
         }
-        debug!("新用户ID: {}", new_uid);
+        debug!("用户UID: {}", new_uid);
 
         // 将password进行md5加密
         let password_digest = md5::compute(password);
@@ -101,6 +101,31 @@ impl LoginService {
 
         info!("用户注册成功: {}", username);
 
+        Ok(username.to_string())
+    }
+
+    pub fn login(&self, username: &str, password: &str) -> Result<String, String> {
+        info!("登录用户: {} 密码: {}", username, password);
+
+        // 将password进行md5加密
+        let password_digest = md5::compute(password);
+        // 将dec_password转换为字符串
+        let dec_password = format!("{:x}", password_digest);
+
+        let mysql_service = get_mysql_service();
+        let mut conn = mysql_service.get_conn();
+        let query = format!(
+            "SELECT UID FROM d_taiwan.accounts WHERE accountname = '{}' AND password = '{}'",
+            username, dec_password
+        );
+        let result: Option<i32> = conn.query_first(query).unwrap();
+
+        if result.is_none() {
+            warn!("账户密码错误: {}", username);
+            return Err(format!("账户密码错误 {}", username));
+        }
+
+        info!("用户登录成功: {}", username);
         Ok(username.to_string())
     }
 }

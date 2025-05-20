@@ -2,7 +2,7 @@ mod controller;
 mod service;
 mod util;
 
-use controller::login;
+use controller::login::{login, register};
 use env_logger;
 use rocket::Config;
 use rocket::routes;
@@ -22,7 +22,7 @@ async fn main() -> Result<(), rocket::Error> {
 
     let _rocket = rocket::build()
         .configure(config)
-        .mount("/", routes![login::register])
+        .mount("/", routes![register, login])
         .launch()
         .await?;
     Ok(())
