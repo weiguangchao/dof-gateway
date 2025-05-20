@@ -597,6 +597,7 @@ dependencies = [
  "md5",
  "mysql",
  "rocket",
+ "serde",
  "serde_json",
 ]
 
