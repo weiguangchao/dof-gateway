@@ -535,6 +535,7 @@ dependencies = [
 name = "dof-gateway"
 version = "0.1.0"
 dependencies = [
+ "lazy_static",
  "mysql",
  "rocket",
 ]

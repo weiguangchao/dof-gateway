@@ -1,4 +1,5 @@
 mod controller;
+mod service;
 
 use controller::login;
 use rocket::Config;

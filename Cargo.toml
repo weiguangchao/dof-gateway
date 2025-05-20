@@ -6,3 +6,4 @@ edition = "2024"
 [dependencies]
 rocket = { version = "0.5.1", features = ["json"] }
 mysql = "24.0.0"
+lazy_static = "1.4"

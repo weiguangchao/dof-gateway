@@ -1,5 +1,7 @@
 // 创建MysqlService类
-use mysql::{Opts, OptsBuilder, Pool, PooledConn};
+use lazy_static::lazy_static;
+use mysql::{OptsBuilder, Pool, PooledConn};
+use std::process;
 
 pub struct MysqlService {
     pool: Pool,
@@ -10,17 +12,25 @@ impl MysqlService {
         // 初始化连接池
         let opts = OptsBuilder::new()
             .ip_or_hostname(Some("127.0.0.1"))
-            .user(Some("game"))
-            .pass(Some("uu5!^%jg"))
+            // .user(Some("game"))
+            // .pass(Some("uu5!^%jg"))
+            .user(Some("root"))
+            .pass(Some(""))
             .db_name(Some("d_taiwan"))
-            .port(Some(3306));
+            .tcp_port(3306);
 
-        let pool = Pool::new(opts);
+        let pool = Pool::new(opts).unwrap_or_else(|e| {
+            eprintln!("Failed to create MySQL connection pool: {}", e);
+            process::exit(1);
+        });
         Self { pool }
     }
 
     pub fn get_conn(&self) -> PooledConn {
-        self.pool.get_conn().unwrap()
+        self.pool.get_conn().unwrap_or_else(|e| {
+            eprintln!("Failed to get MySQL connection: {}", e);
+            process::exit(1);
+        })
     }
 }
 
