@@ -13,3 +13,7 @@ log = "0.4.27"
 env_logger = "0.11.8"
 serde = "1.0.219"
 validator = { version = "0.20.0", features = ["derive"] }
+
+[[bin]]
+name = "Gateway"
+path = "src/main.rs"
