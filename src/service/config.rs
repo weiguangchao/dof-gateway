@@ -26,9 +26,9 @@ pub struct ConfigService {
 impl ConfigService {
     fn new() -> Self {
         // 读取当前路径下的 JSON 文件
-        let read_result = fs::read_to_string("config.json");
+        let read_result = fs::read_to_string("Config.json");
         if read_result.is_err() {
-            error!("读取配置文件失败!!! 将config.json放到网关同级目录下");
+            error!("读取配置文件失败!!! 将Config.json放到网关同级目录下");
             process::exit(0);
         }
         let content = read_result.unwrap();
@@ -37,7 +37,7 @@ impl ConfigService {
         let from_result = serde_json::from_str(&content);
         if from_result.is_err() {
             error!(
-                "加载配置文件失败!!! config.json内容有问题请检查json格式  {}",
+                "加载配置文件失败!!! Config.json内容有问题请检查json格式  {}",
                 content
             );
             process::exit(0);
