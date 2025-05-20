@@ -1,4 +1,5 @@
 // 创建MysqlService类
+use crate::service::config::get_config_service;
 use lazy_static::lazy_static;
 use log::error;
 use mysql::{OptsBuilder, Pool, PooledConn};
@@ -10,19 +11,20 @@ pub struct MysqlService {
 
 impl MysqlService {
     fn new() -> Self {
+        let config_service = get_config_service();
+        let config = config_service.get_config();
+
         // 初始化连接池
         let opts = OptsBuilder::new()
-            .ip_or_hostname(Some("127.0.0.1"))
-            // .user(Some("game"))
-            // .pass(Some("uu5!^%jg"))
-            .user(Some("root"))
-            .pass(Some(""))
+            .ip_or_hostname(Some(config.mysql.host.clone()))
+            .user(Some(config.mysql.user.clone()))
+            .pass(Some(config.mysql.password.clone()))
             .db_name(Some("d_taiwan")) // 默认数据库
-            .tcp_port(3306);
+            .tcp_port(config.mysql.port);
 
         let pool = Pool::new(opts).unwrap_or_else(|e| {
             error!("Failed to create MySQL connection pool: {}", e);
-            process::exit(1);
+            process::exit(0);
         });
         Self { pool }
     }
@@ -30,7 +32,7 @@ impl MysqlService {
     pub fn get_conn(&self) -> PooledConn {
         self.pool.get_conn().unwrap_or_else(|e| {
             error!("Failed to get MySQL connection: {}", e);
-            process::exit(1);
+            process::exit(0);
         })
     }
 }
