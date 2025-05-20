@@ -1,7 +1,7 @@
 // 创建MysqlService类
 use crate::service::config::get_config_service;
 use lazy_static::lazy_static;
-use log::error;
+use log::{debug, error};
 use mysql::{OptsBuilder, Pool, PooledConn};
 use std::process;
 
@@ -30,6 +30,7 @@ impl MysqlService {
     }
 
     pub fn get_conn(&self) -> PooledConn {
+        debug!("获取MySQL连接");
         self.pool.get_conn().unwrap_or_else(|e| {
             error!("Failed to get MySQL connection: {}", e);
             process::exit(0);
