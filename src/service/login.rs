@@ -1,7 +1,7 @@
 use crate::service::mysql::get_mysql_service;
 use lazy_static::lazy_static;
+use log::{debug, info, warn};
 use mysql::prelude::Queryable;
-
 pub struct LoginService {}
 
 impl LoginService {
@@ -13,7 +13,6 @@ impl LoginService {
         let mysql_service = get_mysql_service();
         let mut conn = mysql_service.get_conn();
 
-        // 使用参数化查询防止 SQL 注入
         let query = format!(
             "SELECT accountname, password FROM d_taiwan.accounts WHERE accountname = '{}'",
             username
@@ -21,6 +20,7 @@ impl LoginService {
         let result: Option<(String, String)> = conn.query_first(query).unwrap();
 
         if result.is_some() {
+            warn!("用户已存在: {}", username);
             return Err("用户已存在".to_string());
         }
 
@@ -32,6 +32,7 @@ impl LoginService {
         if uid.is_some() {
             new_uid = uid.unwrap() + 1;
         }
+        debug!("新用户ID: {}", new_uid);
 
         // 将password进行md5加密
         let password_digest = md5::compute(password);
@@ -42,61 +43,63 @@ impl LoginService {
             "insert into d_taiwan.accounts (UID,accountname,password, VIP) VALUES ({},'{}','{}',0)",
             new_uid, username, dec_password
         ));
-        println!("Insert accounts result: {:?}", result);
+        debug!("Insert accounts result: {:?}", result);
 
         let result = conn.query_drop(format!(
             "insert into d_taiwan.limit_create_character (m_id) VALUES ({})",
             new_uid
         ));
-        println!("Insert limit_create_character result: {:?}", result);
+        debug!("Insert limit_create_character result: {:?}", result);
 
         let result = conn.query_drop(format!(
             "insert into d_taiwan.member_info (m_id,user_id) VALUES ({},'{}')",
             new_uid, new_uid
         ));
-        println!("Insert member_info result: {:?}", result);
+        debug!("Insert member_info result: {:?}", result);
 
         let result = conn.query_drop(format!(
             "insert into d_taiwan.member_join_info (m_id) VALUES ({})",
             new_uid
         ));
-        println!("Insert member_join_info result: {:?}", result);
+        debug!("Insert member_join_info result: {:?}", result);
 
         let result = conn.query_drop(format!(
             "insert into d_taiwan.member_miles (m_id) VALUES ({})",
             new_uid
         ));
-        println!("Insert member_miles result: {:?}", result);
+        debug!("Insert member_miles result: {:?}", result);
 
         let result = conn.query_drop(format!(
             "insert into d_taiwan.member_white_account (m_id) VALUES ({})",
             new_uid
         ));
-        println!("Insert member_white_account result: {:?}", result);
+        debug!("Insert member_white_account result: {:?}", result);
 
         let result = conn.query_drop(format!(
             "insert into taiwan_login.member_login (m_id) VALUES ({})",
             new_uid
         ));
-        println!("Insert member_login result: {:?}", result);
+        debug!("Insert member_login result: {:?}", result);
 
         let result = conn.query_drop(format!(
             "insert into taiwan_billing.cash_cera (account,cera) VALUES ('{}',0)",
             new_uid
         ));
-        println!("Insert cash_cera result: {:?}", result);
+        debug!("Insert cash_cera result: {:?}", result);
 
         let result = conn.query_drop(format!(
             "insert into taiwan_billing.cash_cera_point (account,cera_point) VALUES ('{}',0)",
             new_uid
         ));
-        println!("Insert cash_cera_point result: {:?}", result);
+        debug!("Insert cash_cera_point result: {:?}", result);
 
         let result = conn.query_drop(format!(
             "delete from taiwan_login.member_play_info where m_id={}",
             new_uid
         ));
-        println!("Delete member_play_info result: {:?}", result);
+        debug!("Delete member_play_info result: {:?}", result);
+
+        info!("用户注册成功: {}", username);
 
         Ok(username.to_string())
     }
