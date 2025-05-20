@@ -2,7 +2,6 @@ use crate::service::login::get_login_service;
 use crate::util::response::Response;
 use rocket::post;
 use rocket::serde::Deserialize;
-use rocket::serde::Serialize;
 use rocket::serde::json::Json;
 use serde_json::Value;
 
@@ -11,13 +10,6 @@ use serde_json::Value;
 pub struct LoginRequest {
     username: String,
     password: String,
-}
-
-#[derive(Serialize)]
-#[serde(crate = "rocket::serde")]
-pub struct LoginResponse {
-    success: bool,
-    message: String,
 }
 
 #[post("/register", data = "<request>")]
