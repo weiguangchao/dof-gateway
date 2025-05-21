@@ -5,6 +5,11 @@ use once_cell::sync::OnceCell;
 
 pub struct LoginService {}
 
+pub struct LoginResult {
+    pub uid: i32,
+    pub username: String,
+}
+
 impl LoginService {
     fn new() -> Self {
         Self {}
@@ -100,11 +105,10 @@ impl LoginService {
         debug!("Delete member_play_info result: {:?}", result);
 
         info!("用户注册成功: {}", username);
-
         Ok(username.to_string())
     }
 
-    pub fn login(&self, username: &str, password: &str) -> Result<String, String> {
+    pub fn login(&self, username: &str, password: &str) -> Result<LoginResult, String> {
         info!("登录用户: {} 密码: {}", username, password);
 
         // 将password进行md5加密
@@ -126,7 +130,10 @@ impl LoginService {
         }
 
         info!("用户登录成功: {}", username);
-        Ok(username.to_string())
+        Ok(LoginResult {
+            uid: result.unwrap(),
+            username: username.to_string(),
+        })
     }
 }
 
