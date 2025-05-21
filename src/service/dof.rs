@@ -1,7 +1,7 @@
 use crate::service::config::get_config_service;
 use base64::{Engine as _, prelude::BASE64_STANDARD};
 use hex;
-use log::{debug, info, warn};
+use log::{debug, info};
 use once_cell::sync::Lazy;
 use once_cell::sync::OnceCell;
 use openssl::pkey::Private;
