@@ -7,7 +7,7 @@ use once_cell::sync::Lazy;
 use once_cell::sync::OnceCell;
 use std::process;
 
-const CONFIG_SERVICE: Lazy<&ConfigService> = Lazy::new(|| get_config_service());
+static CONFIG_SERVICE: Lazy<&ConfigService> = Lazy::new(|| get_config_service());
 
 pub struct MysqlService {
     pool: Pool,

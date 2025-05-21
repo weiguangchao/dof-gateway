@@ -5,7 +5,7 @@ use mysql::prelude::Queryable;
 use once_cell::sync::Lazy;
 use once_cell::sync::OnceCell;
 
-const MYSQL_SERVICE: Lazy<&MysqlService> = Lazy::new(|| get_mysql_service());
+static MYSQL_SERVICE: Lazy<&MysqlService> = Lazy::new(|| get_mysql_service());
 
 pub struct LoginService {}
 

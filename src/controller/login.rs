@@ -13,9 +13,9 @@ use rocket::serde::json::Json;
 use serde_json::json;
 use validator::Validate;
 
-const LOGIN_SERVICE: Lazy<&LoginService> = Lazy::new(|| get_login_service());
-const DOF_SERVICE: Lazy<&DofService> = Lazy::new(|| get_dof_service());
-const CONFIG_SERVICE: Lazy<&ConfigService> = Lazy::new(|| get_config_service());
+static LOGIN_SERVICE: Lazy<&LoginService> = Lazy::new(|| get_login_service());
+static DOF_SERVICE: Lazy<&DofService> = Lazy::new(|| get_dof_service());
+static CONFIG_SERVICE: Lazy<&ConfigService> = Lazy::new(|| get_config_service());
 
 #[derive(Deserialize, Validate)]
 #[serde(crate = "rocket::serde")]
