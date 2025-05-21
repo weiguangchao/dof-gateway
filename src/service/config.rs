@@ -1,3 +1,4 @@
+use hex;
 use log::{error, info};
 use once_cell::sync::OnceCell;
 use serde::Deserialize;
@@ -9,6 +10,7 @@ pub struct Config {
     pub port: u16,
     pub mysql: MysqlConfig,
     pub secret_key: String,
+    pub private_key_hex: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -43,8 +45,20 @@ impl ConfigService {
             process::exit(0);
         }
 
-        let config: Config = from_result.unwrap();
+        let mut config: Config = from_result.unwrap();
         info!("配置文件读取成功: {:?}", config.secret_key);
+
+        // 加载RSA私钥
+        let private_key_result = fs::read_to_string("private_key.pem");
+        if private_key_result.is_err() {
+            error!("读取RSA私钥失败!!! 将private_key.pem放到网关同级目录下");
+            process::exit(0);
+        }
+        let private_key_str = private_key_result.unwrap();
+        // 将私钥转换为hex
+        let private_key_hex = hex::encode(private_key_str.as_bytes());
+        config.private_key_hex = Some(private_key_hex);
+        info!("RSA私钥读取成功: {:?}", config.private_key_hex);
 
         Self {
             config: Some(config),
