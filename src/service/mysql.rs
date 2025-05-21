@@ -1,8 +1,8 @@
 // 创建MysqlService类
 use crate::service::config::get_config_service;
-use lazy_static::lazy_static;
 use log::{debug, error};
 use mysql::{OptsBuilder, Pool, PooledConn};
+use once_cell::sync::OnceCell;
 use std::process;
 
 pub struct MysqlService {
@@ -39,10 +39,7 @@ impl MysqlService {
 }
 
 // 创建一个MysqlService实例，保持单例
-lazy_static! {
-    static ref mysql_service: MysqlService = MysqlService::new();
-}
-
 pub fn get_mysql_service() -> &'static MysqlService {
-    &mysql_service
+    static INSTANCE: OnceCell<MysqlService> = OnceCell::new();
+    INSTANCE.get_or_init(|| MysqlService::new())
 }

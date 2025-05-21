@@ -1,7 +1,7 @@
 use crate::service::mysql::get_mysql_service;
-use lazy_static::lazy_static;
 use log::{debug, info, warn};
 use mysql::prelude::Queryable;
+use once_cell::sync::OnceCell;
 
 pub struct LoginService {}
 
@@ -130,10 +130,7 @@ impl LoginService {
     }
 }
 
-lazy_static! {
-    static ref login_service: LoginService = LoginService::new();
-}
-
 pub fn get_login_service() -> &'static LoginService {
-    &login_service
+    static INSTANCE: OnceCell<LoginService> = OnceCell::new();
+    INSTANCE.get_or_init(|| LoginService::new())
 }

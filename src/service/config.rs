@@ -1,5 +1,5 @@
-use lazy_static::lazy_static;
 use log::{error, info};
+use once_cell::sync::OnceCell;
 use serde::Deserialize;
 use std::fs;
 use std::process;
@@ -56,10 +56,7 @@ impl ConfigService {
     }
 }
 
-lazy_static! {
-    static ref config_service: ConfigService = ConfigService::new();
-}
-
 pub fn get_config_service() -> &'static ConfigService {
-    &config_service
+    static INSTANCE: OnceCell<ConfigService> = OnceCell::new();
+    INSTANCE.get_or_init(|| ConfigService::new())
 }
