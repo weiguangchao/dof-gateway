@@ -1,15 +1,23 @@
-use crate::service::config::ConfigService;
 use crate::service::config::get_config_service;
-use base64::{Engine as _, engine::general_purpose::STANDARD};
-use log::{debug, info};
-use num_bigint::BigUint;
+use base64::{Engine as _, prelude::BASE64_STANDARD};
+use hex;
+use log::{debug, info, warn};
 use once_cell::sync::Lazy;
 use once_cell::sync::OnceCell;
+use openssl::pkey::Private;
+use openssl::rsa::Padding;
+use openssl::rsa::Rsa;
 
-const MODULUS_HEX: &'static str = "C001CEB8CE924A1E327AFD1C0AED13C76C0D082191D84E486E7345915AC9437647B4ADAC6DB2A19B77D5F3BEB9CF0C956EF5F5F027A19FEF599E0EDBEFCF397EE61D6B2C956DC86DDB34A08CFD44DF6FBCE376F1D26BA4DF26E714E0085EFF1658756472A40011FDABDD9BA83D8BFA87D373A55618F7313E1CD641E5857058353AB9BC46CFE6D2B019A356B68DE4ED6F07408AA279120E75CB33993B404FB09ADC03924F309EAB3B25066166DBB74A33AD2127FE8A55B8210E5B905CED1AF8F5F105726C7FFE8F50E36866969DD814ABC9590C032EE435EF21047B0101896F3197B7E27385628102D7A0855BE609065D14F40974762C9410318FB0D491A2085B";
-const ENCRYPTED_DATA_HEX_TEMPLATE: &'static str = "0001FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF{UID}010101010101010101010101010101010101010101010101010101010101010155914510010403030101";
+const ORIGINAL_DATA_TEMPLATE: &str = "0001FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF{UID}010101010101010101010101010101010101010101010101010101010101010155914510010403030101";
 
-static CONFIG_SERVICE: Lazy<&ConfigService> = Lazy::new(|| get_config_service());
+static RSA_PRIVATE: Lazy<Rsa<Private>> = Lazy::new(|| {
+    get_config_service()
+        .get_config()
+        .rsa_private
+        .as_ref()
+        .unwrap()
+        .clone()
+});
 
 pub struct DofService {}
 
@@ -18,32 +26,43 @@ impl DofService {
         Self {}
     }
 
-    pub fn generate_login_key(&self, uid: i32) -> String {
-        debug!("生成登录key: {}", uid);
+    pub fn generate_login_key(&self, uid: i32) -> Result<String, String> {
+        debug!("uid: {}", uid);
+
         let uid_hex = format!("{:010X}", uid);
         debug!("uid_hex: {}", uid_hex);
 
-        let encrypted_data_hex = ENCRYPTED_DATA_HEX_TEMPLATE.replace("{UID}", &uid_hex);
-        let private_key_hex = CONFIG_SERVICE.get_config().private_key_hex.clone().unwrap();
-        let decrypted_bytes =
-            self.decrypt_with_modulus_exponent(&encrypted_data_hex, MODULUS_HEX, &private_key_hex);
-        let args = STANDARD.encode(decrypted_bytes);
-        info!("登录key: {}", args);
+        let original_data_hex = ORIGINAL_DATA_TEMPLATE.replace("{UID}", &uid_hex);
+        debug!("original_data_hex: {}", original_data_hex);
 
-        args
+        let hex_bytes = self
+            .hex_string_to_bytes(&original_data_hex)
+            .map_err(|e| format!("Hex conversion failed: {}", e))?;
+
+        let mut buf = vec![0u8; RSA_PRIVATE.size() as usize];
+
+        let len = RSA_PRIVATE
+            .private_decrypt(&hex_bytes, &mut buf, Padding::NONE)
+            .map_err(|e| format!("Decryption failed: {}", e))?;
+
+        let args = BASE64_STANDARD.encode(&buf[..len]);
+        info!("args: {}", args);
+
+        Ok(args)
     }
 
-    fn decrypt_with_modulus_exponent(
-        &self,
-        encrypted_hex: &str,
-        modulus_hex: &str,
-        private_exponent_hex: &str,
-    ) -> Vec<u8> {
-        let n = BigUint::parse_bytes(modulus_hex.as_bytes(), 16).unwrap();
-        let d = BigUint::parse_bytes(private_exponent_hex.as_bytes(), 16).unwrap();
-        let encrypted_data = BigUint::parse_bytes(encrypted_hex.as_bytes(), 16).unwrap();
-        let decrypted = encrypted_data.modpow(&d, &n);
-        decrypted.to_bytes_le()
+    fn hex_string_to_bytes(&self, hex: &str) -> Result<Vec<u8>, hex::FromHexError> {
+        // 1. 使用迭代器链式处理，避免中间字符串分配
+        let clean_hex: String = hex.chars().filter(|c| !c.is_whitespace()).collect();
+
+        // 2. 使用 match 替代 if-else，更符合 Rust 风格
+        let padded_hex = match clean_hex.len() % 2 {
+            0 => clean_hex,
+            _ => format!("{}0", clean_hex),
+        };
+
+        // 3. 直接返回解码结果
+        hex::decode(&padded_hex)
     }
 }
 

@@ -1,6 +1,7 @@
-use hex;
 use log::{error, info};
 use once_cell::sync::OnceCell;
+use openssl::pkey::Private;
+use openssl::rsa::Rsa;
 use serde::Deserialize;
 use std::fs;
 use std::process;
@@ -10,7 +11,9 @@ pub struct Config {
     pub port: u16,
     pub mysql: MysqlConfig,
     pub secret_key: String,
-    pub private_key_hex: Option<String>,
+
+    #[serde(skip)]
+    pub rsa_private: Option<Rsa<Private>>,
 }
 
 #[derive(Deserialize)]
@@ -50,8 +53,8 @@ impl ConfigService {
         info!("配置文件读取成功: {:?}", config.secret_key);
 
         // 加载RSA私钥
-        let private_key_result = fs::read_to_string("privatekey.pem");
-        if let Err(e) = private_key_result {
+        let pem_data_result = fs::read_to_string("privatekey.pem");
+        if let Err(e) = pem_data_result {
             error!(
                 "读取RSA私钥失败!!! 将privatekey.pem放到网关同级目录下 {}",
                 e
@@ -59,11 +62,15 @@ impl ConfigService {
             process::exit(0);
         }
 
-        let private_key_str = private_key_result.unwrap();
-        // 将私钥转换为hex
-        let private_key_hex = hex::encode(private_key_str.as_bytes());
-        config.private_key_hex = Some(private_key_hex);
-        info!("RSA私钥读取成功: {:?}", config.private_key_hex);
+        let rsa_private = Rsa::private_key_from_pem(pem_data_result.unwrap().as_bytes());
+        if let Err(e) = rsa_private {
+            error!("privatekey.pem 解析RSA私钥失败: {}", e);
+            process::exit(0);
+        }
+
+        info!("privatekey.pem 解析成功!!");
+
+        config.rsa_private = Some(rsa_private.unwrap());
 
         Self {
             config: Some(config),
