@@ -19,6 +19,7 @@ impl DofService {
     }
 
     pub fn generate_login_key(&self, uid: i32) -> String {
+        debug!("生成登录key: {}", uid);
         let uid_hex = format!("{:010X}", uid);
         debug!("uid_hex: {}", uid_hex);
 
