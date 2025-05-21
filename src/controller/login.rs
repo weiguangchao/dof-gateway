@@ -1,12 +1,21 @@
+use crate::service::config::ConfigService;
 use crate::service::config::get_config_service;
+use crate::service::dof::DofService;
+use crate::service::dof::get_dof_service;
+use crate::service::login::LoginService;
 use crate::service::login::get_login_service;
 use crate::util::response::Response;
 use log::info;
+use once_cell::sync::Lazy;
 use rocket::post;
 use rocket::serde::Deserialize;
 use rocket::serde::json::Json;
 use serde_json::json;
 use validator::Validate;
+
+const LOGIN_SERVICE: Lazy<&LoginService> = Lazy::new(|| get_login_service());
+const DOF_SERVICE: Lazy<&DofService> = Lazy::new(|| get_dof_service());
+const CONFIG_SERVICE: Lazy<&ConfigService> = Lazy::new(|| get_config_service());
 
 #[derive(Deserialize, Validate)]
 #[serde(crate = "rocket::serde")]
@@ -33,12 +42,13 @@ pub fn register(request: Json<UserRegister>) -> Json<Response> {
         return Response::error(e.to_string());
     }
 
-    let login_service = get_login_service();
-    let result = login_service.register(&request.username, &request.password);
-    match result {
-        Ok(username) => Response::success(json!({ "username": username })),
-        Err(message) => Response::error(message),
+    let result = LOGIN_SERVICE.register(&request.username, &request.password);
+    if let Err(e) = result {
+        return Response::error(e);
     }
+
+    let username = result.unwrap();
+    Response::success(json!({ "username": username }))
 }
 
 #[post("/login", data = "<request>", format = "json")]
@@ -48,17 +58,17 @@ pub fn login(request: Json<UserLogin>) -> Json<Response> {
         return Response::error(e.to_string());
     }
 
-    let login_service = get_login_service();
-    let result = login_service.login(&request.username, &request.password);
-    match result {
-        Ok(username) => {
-            let config_service = get_config_service();
-            let config = config_service.get_config();
-            let secret_key = config.secret_key.clone();
-
-            info!("用户登录成功: {}", username);
-            Response::success(json!({ "secret_key": secret_key }))
-        }
-        Err(message) => Response::error(message),
+    let result = LOGIN_SERVICE.login(&request.username, &request.password);
+    if let Err(e) = result {
+        return Response::error(e);
     }
+
+    let login_result = result.unwrap();
+
+    let secret_key = CONFIG_SERVICE.get_config().secret_key.clone();
+
+    let login_key = DOF_SERVICE.generate_login_key(login_result.uid);
+
+    info!("用户登录成功: {}", login_result.username);
+    Response::success(json!({ "secret_key": secret_key, "login_key": login_key }))
 }

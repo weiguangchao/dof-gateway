@@ -1,7 +1,11 @@
+use crate::service::mysql::MysqlService;
 use crate::service::mysql::get_mysql_service;
 use log::{debug, info, warn};
 use mysql::prelude::Queryable;
+use once_cell::sync::Lazy;
 use once_cell::sync::OnceCell;
+
+const MYSQL_SERVICE: Lazy<&MysqlService> = Lazy::new(|| get_mysql_service());
 
 pub struct LoginService {}
 
@@ -18,8 +22,7 @@ impl LoginService {
     pub fn register(&self, username: &str, password: &str) -> Result<String, String> {
         info!("开始注册用户: {} 密码: {}", username, password);
 
-        let mysql_service = get_mysql_service();
-        let mut conn = mysql_service.get_conn();
+        let mut conn = MYSQL_SERVICE.get_conn();
         let query = format!(
             "SELECT accountname, password FROM d_taiwan.accounts WHERE accountname = '{}'",
             username
@@ -116,8 +119,7 @@ impl LoginService {
         // 将dec_password转换为字符串
         let dec_password = format!("{:x}", password_digest);
 
-        let mysql_service = get_mysql_service();
-        let mut conn = mysql_service.get_conn();
+        let mut conn = MYSQL_SERVICE.get_conn();
         let query = format!(
             "SELECT UID FROM d_taiwan.accounts WHERE accountname = '{}' AND password = '{}'",
             username, dec_password

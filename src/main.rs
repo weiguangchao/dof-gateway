@@ -4,19 +4,25 @@ mod util;
 
 use controller::login::{login, register};
 use env_logger;
+use env_logger::Env;
+use once_cell::sync::Lazy;
 use rocket::Config;
 use rocket::routes;
+use service::config::ConfigService;
 use service::config::get_config_service;
+
+const LOG_LEVEL: &str = "debug";
+
+const CONFIG_SERVICE: Lazy<&ConfigService> = Lazy::new(|| get_config_service());
 
 #[rocket::main]
 async fn main() -> Result<(), rocket::Error> {
-    // 初始化日志
-    env_logger::init();
+    // 设置日志级别为 debug
+    env_logger::Builder::from_env(Env::default().default_filter_or(LOG_LEVEL)).init();
 
     // 加载配置文件
-    let config_service = get_config_service();
     let config = Config {
-        port: config_service.get_config().port,
+        port: CONFIG_SERVICE.get_config().port,
         ..Config::default()
     };
 

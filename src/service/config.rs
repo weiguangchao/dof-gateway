@@ -29,18 +29,19 @@ impl ConfigService {
     fn new() -> Self {
         // 读取当前路径下的 JSON 文件
         let read_result = fs::read_to_string("Config.json");
-        if read_result.is_err() {
-            error!("读取配置文件失败!!! 将Config.json放到网关同级目录下");
+        if let Err(e) = read_result {
+            error!("读取配置文件失败!!! 将Config.json放到网关同级目录下 {}", e);
             process::exit(0);
         }
+
         let content = read_result.unwrap();
 
         // 反序列化为结构体
         let from_result = serde_json::from_str(&content);
-        if from_result.is_err() {
+        if let Err(e) = from_result {
             error!(
                 "加载配置文件失败!!! Config.json内容有问题请检查json格式  {}",
-                content
+                e
             );
             process::exit(0);
         }
@@ -50,10 +51,14 @@ impl ConfigService {
 
         // 加载RSA私钥
         let private_key_result = fs::read_to_string("privatekey.pem");
-        if private_key_result.is_err() {
-            error!("读取RSA私钥失败!!! 将privatekey.pem放到网关同级目录下");
+        if let Err(e) = private_key_result {
+            error!(
+                "读取RSA私钥失败!!! 将privatekey.pem放到网关同级目录下 {}",
+                e
+            );
             process::exit(0);
         }
+
         let private_key_str = private_key_result.unwrap();
         // 将私钥转换为hex
         let private_key_hex = hex::encode(private_key_str.as_bytes());
