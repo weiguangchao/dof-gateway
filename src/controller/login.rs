@@ -64,7 +64,6 @@ pub fn login(request: Json<UserLogin>) -> Json<Response> {
     }
 
     let login_result = result.unwrap();
-
     let secret_key = CONFIG_SERVICE.get_config().secret_key.clone();
 
     let login_key_result = DOF_SERVICE.generate_login_key(login_result.uid);
