@@ -1,7 +1,6 @@
 use crate::service::config::get_config_service;
 use crate::util::error::IError;
 use base64::{Engine as _, prelude::BASE64_STANDARD};
-use hex;
 use log::warn;
 use log::{debug, info};
 use once_cell::sync::Lazy;
@@ -37,11 +36,7 @@ impl DofService {
         let original_data_hex = ORIGINAL_DATA_TEMPLATE.replace("{UID}", &uid_hex);
         debug!("original_data_hex: {}", original_data_hex);
 
-        let hex_bytes = self.hex_string_to_bytes(&original_data_hex).map_err(|e| {
-            warn!("Hex conversion failed: {}", e);
-            IError::new(format!("登录失败!"))
-        })?;
-
+        let hex_bytes = self.hex_string_to_bytes(&original_data_hex);
         let mut buf = vec![0u8; RSA_PRIVATE.size() as usize];
 
         let len = RSA_PRIVATE
@@ -50,14 +45,13 @@ impl DofService {
                 warn!("Decryption failed: {}", e);
                 IError::new(format!("登录失败!"))
             })?;
-
         let args = BASE64_STANDARD.encode(&buf[..len]);
         info!("args: {}", args);
 
         Ok(args)
     }
 
-    fn hex_string_to_bytes(&self, hex: &str) -> Result<Vec<u8>, hex::FromHexError> {
+    fn hex_string_to_bytes(&self, hex: &str) -> Vec<u8> {
         // 1. 使用迭代器链式处理，避免中间字符串分配
         let clean_hex: String = hex.chars().filter(|c| !c.is_whitespace()).collect();
 
@@ -68,7 +62,14 @@ impl DofService {
         };
 
         // 3. 直接返回解码结果
-        hex::decode(&padded_hex)
+        padded_hex
+            .as_bytes()
+            .chunks(2)
+            .map(|chunk| {
+                let s = std::str::from_utf8(chunk).unwrap();
+                u8::from_str_radix(s, 16).unwrap()
+            })
+            .collect()
     }
 }
 
