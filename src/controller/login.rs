@@ -1,21 +1,13 @@
-use crate::service::config::ConfigService;
-use crate::service::config::get_config_service;
-use crate::service::dof::DofService;
-use crate::service::dof::get_dof_service;
-use crate::service::login::LoginService;
-use crate::service::login::get_login_service;
+use crate::service::services::CONFIG_SERVICE;
+use crate::service::services::DOF_SERVICE;
+use crate::service::services::LOGIN_SERVICE;
 use crate::util::response::Response;
 use log::info;
-use once_cell::sync::Lazy;
 use rocket::post;
 use rocket::serde::Deserialize;
 use rocket::serde::json::Json;
 use serde_json::json;
 use validator::Validate;
-
-static LOGIN_SERVICE: Lazy<&LoginService> = Lazy::new(|| get_login_service());
-static DOF_SERVICE: Lazy<&DofService> = Lazy::new(|| get_dof_service());
-static CONFIG_SERVICE: Lazy<&ConfigService> = Lazy::new(|| get_config_service());
 
 #[derive(Deserialize, Validate)]
 #[serde(crate = "rocket::serde")]

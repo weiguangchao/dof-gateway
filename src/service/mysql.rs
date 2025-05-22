@@ -1,20 +1,14 @@
-// 创建MysqlService类
-use crate::service::config::ConfigService;
-use crate::service::config::get_config_service;
+use crate::service::services::CONFIG_SERVICE;
 use log::{debug, error};
 use mysql::{OptsBuilder, Pool, PooledConn};
-use once_cell::sync::Lazy;
-use once_cell::sync::OnceCell;
 use std::process;
-
-static CONFIG_SERVICE: Lazy<&ConfigService> = Lazy::new(|| get_config_service());
 
 pub struct MysqlService {
     pool: Pool,
 }
 
 impl MysqlService {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let config = CONFIG_SERVICE.get_config();
 
         // 初始化连接池
@@ -39,10 +33,4 @@ impl MysqlService {
             process::exit(0);
         })
     }
-}
-
-// 创建一个MysqlService实例，保持单例
-pub fn get_mysql_service() -> &'static MysqlService {
-    static INSTANCE: OnceCell<MysqlService> = OnceCell::new();
-    INSTANCE.get_or_init(|| MysqlService::new())
 }

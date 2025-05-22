@@ -1,14 +1,9 @@
-use crate::service::mysql::MysqlService;
-use crate::service::mysql::get_mysql_service;
+use crate::service::services::MYSQL_SERVICE;
 use crate::util::error::IError;
 use log::{debug, info, warn};
 use mysql::PooledConn;
 use mysql::params;
 use mysql::prelude::Queryable;
-use once_cell::sync::Lazy;
-use once_cell::sync::OnceCell;
-
-static MYSQL_SERVICE: Lazy<&MysqlService> = Lazy::new(|| get_mysql_service());
 
 pub struct LoginService {}
 
@@ -18,7 +13,7 @@ pub struct LoginResult {
 }
 
 impl LoginService {
-    fn new() -> Self {
+    pub fn new() -> Self {
         Self {}
     }
 
@@ -208,9 +203,4 @@ impl LoginService {
             })
         })
     }
-}
-
-pub fn get_login_service() -> &'static LoginService {
-    static INSTANCE: OnceCell<LoginService> = OnceCell::new();
-    INSTANCE.get_or_init(|| LoginService::new())
 }

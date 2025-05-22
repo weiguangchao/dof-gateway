@@ -5,15 +5,11 @@ mod util;
 use controller::login::{login, register};
 use env_logger;
 use env_logger::Env;
-use once_cell::sync::Lazy;
 use rocket::Config;
 use rocket::routes;
-use service::config::ConfigService;
-use service::config::get_config_service;
+use service::services::CONFIG_SERVICE;
 
 const LOG_LEVEL: &str = "debug";
-
-const CONFIG_SERVICE: Lazy<&ConfigService> = Lazy::new(|| get_config_service());
 
 #[rocket::main]
 async fn main() -> Result<(), rocket::Error> {
