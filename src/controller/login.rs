@@ -44,7 +44,7 @@ pub fn register(request: Json<UserRegister>) -> Json<Response> {
 
     let result = LOGIN_SERVICE.register(&request.username, &request.password);
     if let Err(e) = result {
-        return Response::error(e);
+        return Response::error(e.message);
     }
 
     let username = result.unwrap();

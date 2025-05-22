@@ -1,6 +1,9 @@
 use crate::service::mysql::MysqlService;
 use crate::service::mysql::get_mysql_service;
+use crate::util::error::IError;
 use log::{debug, info, warn};
+use mysql::PooledConn;
+use mysql::params;
 use mysql::prelude::Queryable;
 use once_cell::sync::Lazy;
 use once_cell::sync::OnceCell;
@@ -19,93 +22,27 @@ impl LoginService {
         Self {}
     }
 
-    pub fn register(&self, username: &str, password: &str) -> Result<String, String> {
+    pub fn register(&self, username: &str, password: &str) -> Result<String, IError> {
         info!("开始注册用户: {} 密码: {}", username, password);
 
         let mut conn = MYSQL_SERVICE.get_conn();
-        let query = format!(
-            "SELECT accountname, password FROM d_taiwan.accounts WHERE accountname = '{}'",
-            username
-        );
-        let result: Option<(String, String)> = conn.query_first(query).unwrap();
-        if result.is_some() {
+
+        // 检查用户名是否存在
+        if self.is_user_exists(&mut conn, username)? {
             warn!("用户已存在: {}", username);
-            return Err("用户已存在".to_string());
+            return Err(IError {
+                message: "用户已存在!".to_string(),
+            });
         }
 
-        let mut new_uid = 18000000;
-        let uid: Option<i32> = conn
-            .query_first("select UID from d_taiwan.accounts order by UID desc limit 1")
-            .unwrap();
-        if uid.is_some() {
-            new_uid = uid.unwrap() + 1;
-        }
-        debug!("用户UID: {}", new_uid);
+        // 将password进行md5
+        let password_hash = format!("{:x}", md5::compute(password));
 
-        // 将password进行md5加密
-        let password_digest = md5::compute(password);
-        // 将dec_password转换为字符串
-        let dec_password = format!("{:x}", password_digest);
+        // 插入用户账号
+        let uid = self.insert_user_account(&mut conn, username, &password_hash)?;
 
-        let result = conn.query_drop(format!(
-            "insert into d_taiwan.accounts (UID,accountname,password, VIP) VALUES ({},'{}','{}',0)",
-            new_uid, username, dec_password
-        ));
-        debug!("Insert accounts result: {:?}", result);
-
-        let result = conn.query_drop(format!(
-            "insert into d_taiwan.limit_create_character (m_id) VALUES ({})",
-            new_uid
-        ));
-        debug!("Insert limit_create_character result: {:?}", result);
-
-        let result = conn.query_drop(format!(
-            "insert into d_taiwan.member_info (m_id,user_id) VALUES ({},'{}')",
-            new_uid, new_uid
-        ));
-        debug!("Insert member_info result: {:?}", result);
-
-        let result = conn.query_drop(format!(
-            "insert into d_taiwan.member_join_info (m_id) VALUES ({})",
-            new_uid
-        ));
-        debug!("Insert member_join_info result: {:?}", result);
-
-        let result = conn.query_drop(format!(
-            "insert into d_taiwan.member_miles (m_id) VALUES ({})",
-            new_uid
-        ));
-        debug!("Insert member_miles result: {:?}", result);
-
-        let result = conn.query_drop(format!(
-            "insert into d_taiwan.member_white_account (m_id) VALUES ({})",
-            new_uid
-        ));
-        debug!("Insert member_white_account result: {:?}", result);
-
-        let result = conn.query_drop(format!(
-            "insert into taiwan_login.member_login (m_id) VALUES ({})",
-            new_uid
-        ));
-        debug!("Insert member_login result: {:?}", result);
-
-        let result = conn.query_drop(format!(
-            "insert into taiwan_billing.cash_cera (account,cera) VALUES ('{}',0)",
-            new_uid
-        ));
-        debug!("Insert cash_cera result: {:?}", result);
-
-        let result = conn.query_drop(format!(
-            "insert into taiwan_billing.cash_cera_point (account,cera_point) VALUES ('{}',0)",
-            new_uid
-        ));
-        debug!("Insert cash_cera_point result: {:?}", result);
-
-        let result = conn.query_drop(format!(
-            "delete from taiwan_login.member_play_info where m_id={}",
-            new_uid
-        ));
-        debug!("Delete member_play_info result: {:?}", result);
+        // 初始化用户数据
+        self.init_user_data(&mut conn, uid, username)?;
 
         info!("用户注册成功: {}", username);
         Ok(username.to_string())
@@ -114,17 +51,14 @@ impl LoginService {
     pub fn login(&self, username: &str, password: &str) -> Result<LoginResult, String> {
         info!("登录用户: {} 密码: {}", username, password);
 
-        // 将password进行md5加密
+        // 将password进行md5
         let password_digest = md5::compute(password);
-        // 将dec_password转换为字符串
-        let dec_password = format!("{:x}", password_digest);
+        // 将password_digest转换为字符串
+        let password_hash = format!("{:x}", password_digest);
 
         let mut conn = MYSQL_SERVICE.get_conn();
-        let query = format!(
-            "SELECT UID FROM d_taiwan.accounts WHERE accountname = '{}' AND password = '{}'",
-            username, dec_password
-        );
-        let result: Option<i32> = conn.query_first(query).unwrap();
+        let query = "SELECT UID FROM d_taiwan.accounts WHERE accountname = ? AND password = ?";
+        let result: Option<i32> = conn.exec_first(query, (username, password_hash)).unwrap();
 
         if result.is_none() {
             warn!("账户密码错误: {}", username);
@@ -136,6 +70,127 @@ impl LoginService {
             uid: result.unwrap(),
             username: username.to_string(),
         })
+    }
+
+    fn init_user_data(
+        &self,
+        conn: &mut PooledConn,
+        uid: i32,
+        username: &str,
+    ) -> Result<(), IError> {
+        // 1. 使用参数化查询
+        let queries: Vec<(&str, mysql::Params)> = vec![
+            (
+                "INSERT INTO d_taiwan.limit_create_character (m_id) VALUES (:m_id)",
+                params! {
+                    "m_id" => uid
+                },
+            ),
+            (
+                "INSERT INTO d_taiwan.member_info (m_id, user_id) VALUES (:m_id, :user_id)",
+                params! {
+                    "m_id" => uid,
+                    "user_id" => uid
+                },
+            ),
+            (
+                "INSERT INTO d_taiwan.member_join_info (m_id) VALUES (:m_id)",
+                params! {
+                    "m_id" => uid
+                },
+            ),
+            (
+                "INSERT INTO d_taiwan.member_miles (m_id) VALUES (:m_id)",
+                params! {
+                    "m_id" => uid
+                },
+            ),
+            (
+                "INSERT INTO d_taiwan.member_white_account (m_id) VALUES (:m_id)",
+                params! {
+                    "m_id" => uid
+                },
+            ),
+            (
+                "INSERT INTO taiwan_login.member_login (m_id) VALUES (:m_id)",
+                params! {
+                    "m_id" => uid
+                },
+            ),
+            (
+                "INSERT INTO taiwan_billing.cash_cera (account, cera) VALUES (:account, 0)",
+                params! {
+                    "account" => uid
+                },
+            ),
+            (
+                "INSERT INTO taiwan_billing.cash_cera_point (account, cera_point) VALUES (:account, 0)",
+                params! {
+                    "account" => uid
+                },
+            ),
+            (
+                "DELETE FROM taiwan_login.member_play_info WHERE m_id = :m_id",
+                params! {
+                    "m_id" => uid
+                },
+            ),
+        ];
+
+        // 2. 执行所有查询
+        for (query, params) in queries {
+            if let Err(e) = conn.exec_drop(query, params) {
+                warn!("初始化用户数据失败: {} - SQL: {}", e, query);
+                return Err(IError::new("用户创建失败!".to_string()));
+            }
+            debug!("执行SQL: {}", query);
+        }
+
+        info!("用户数据初始化成功: {}", username);
+
+        Ok(())
+    }
+
+    pub fn is_user_exists(&self, conn: &mut PooledConn, username: &str) -> Result<bool, IError> {
+        conn.exec_first::<i32, _, _>(
+            "SELECT UID FROM d_taiwan.accounts WHERE accountname = ? LIMIT 1",
+            (username,),
+        )
+        .map_err(|e| {
+            warn!("查询用户 [{}] 信息失败: {}", username, e);
+            IError::new(format!("查询用户信息失败!"))
+        })
+        .map(|result| result.is_some())
+    }
+
+    fn insert_user_account(
+        &self,
+        conn: &mut PooledConn,
+        username: &str,
+        password_hash: &str,
+    ) -> Result<i32, IError> {
+        // 插入账号
+        conn.exec_drop(
+            "INSERT INTO d_taiwan.accounts (accountname, password, VIP) VALUES (?, ?, 0)",
+            (username, password_hash),
+        )
+        .map_err(|e| {
+            warn!("插入账号表失败: {}", e);
+            IError::new(format!("用户创建失败!"))
+        })?;
+
+        debug!("插入账号表成功: {}", username);
+
+        // 获取新插入的UID
+        conn.exec_first(
+            "SELECT UID FROM d_taiwan.accounts WHERE accountname = ? LIMIT 1",
+            (username,),
+        )
+        .map_err(|e| {
+            warn!("获取UID失败: {}", e);
+            IError::new(format!("用户创建失败!"))
+        })
+        .map(|result| result.unwrap())
     }
 }
 
