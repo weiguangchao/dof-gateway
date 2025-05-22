@@ -30,51 +30,47 @@ pub struct ConfigService {
 
 impl ConfigService {
     fn new() -> Self {
-        // 读取当前路径下的 JSON 文件
-        let read_result = fs::read_to_string("Config.json");
-        if let Err(e) = read_result {
-            error!("读取配置文件失败!!! 将Config.json放到网关同级目录下 {}", e);
-            process::exit(0);
-        }
+        // 1. 使用 ? 操作符和自定义错误类型处理错误
+        let mut config = Self::load_config().unwrap_or_else(|e| {
+            error!("配置加载失败: {}", e);
+            process::exit(1);
+        });
 
-        let content = read_result.unwrap();
+        // 2. 加载 RSA 私钥
+        let rsa_private = Self::load_rsa_private_key().unwrap_or_else(|e| {
+            error!("RSA私钥加载失败: {}", e);
+            process::exit(1);
+        });
 
-        // 反序列化为结构体
-        let from_result = serde_json::from_str(&content);
-        if let Err(e) = from_result {
-            error!(
-                "加载配置文件失败!!! Config.json内容有问题请检查json格式  {}",
-                e
-            );
-            process::exit(0);
-        }
-
-        let mut config: Config = from_result.unwrap();
-        info!("配置文件读取成功: {:?}", config.secret_key);
-
-        // 加载RSA私钥
-        let pem_data_result = fs::read_to_string("privatekey.pem");
-        if let Err(e) = pem_data_result {
-            error!(
-                "读取RSA私钥失败!!! 将privatekey.pem放到网关同级目录下 {}",
-                e
-            );
-            process::exit(0);
-        }
-
-        let rsa_private = Rsa::private_key_from_pem(pem_data_result.unwrap().as_bytes());
-        if let Err(e) = rsa_private {
-            error!("privatekey.pem 解析RSA私钥失败: {}", e);
-            process::exit(0);
-        }
-
-        info!("privatekey.pem 解析成功!!");
-
-        config.rsa_private = Some(rsa_private.unwrap());
+        // 3. 更新配置
+        config.rsa_private = Some(rsa_private);
 
         Self {
             config: Some(config),
         }
+    }
+
+    // 4. 拆分配置加载逻辑
+    fn load_config() -> Result<Config, String> {
+        let content = fs::read_to_string("Config.json")
+            .map_err(|e| format!("读取配置文件Config.json失败: {}", e))?;
+
+        let config = serde_json::from_str(&content)
+            .map_err(|e| format!("解析配置文件Config.json失败: {}", e))?;
+        info!("配置加载成功");
+
+        Ok(config)
+    }
+
+    // 5. 拆分 RSA 私钥加载逻辑
+    fn load_rsa_private_key() -> Result<Rsa<Private>, String> {
+        let pem_data = fs::read_to_string("privatekey.pem")
+            .map_err(|e| format!("读取RSA私钥privatekey.pem失败: {}", e))?;
+        let rsa_private = Rsa::private_key_from_pem(pem_data.as_bytes())
+            .map_err(|e| format!("解析RSA私钥privatekey.pem失败: {}", e))?;
+        info!("RSA私钥加载成功");
+
+        Ok(rsa_private)
     }
 
     pub fn get_config(&self) -> &Config {
