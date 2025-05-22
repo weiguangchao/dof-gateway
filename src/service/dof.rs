@@ -1,6 +1,8 @@
 use crate::service::config::get_config_service;
+use crate::util::error::IError;
 use base64::{Engine as _, prelude::BASE64_STANDARD};
 use hex;
+use log::warn;
 use log::{debug, info};
 use once_cell::sync::Lazy;
 use once_cell::sync::OnceCell;
@@ -26,7 +28,7 @@ impl DofService {
         Self {}
     }
 
-    pub fn generate_login_key(&self, uid: i32) -> Result<String, String> {
+    pub fn generate_login_key(&self, uid: i32) -> Result<String, IError> {
         debug!("uid: {}", uid);
 
         let uid_hex = format!("{:010X}", uid);
@@ -35,15 +37,19 @@ impl DofService {
         let original_data_hex = ORIGINAL_DATA_TEMPLATE.replace("{UID}", &uid_hex);
         debug!("original_data_hex: {}", original_data_hex);
 
-        let hex_bytes = self
-            .hex_string_to_bytes(&original_data_hex)
-            .map_err(|e| format!("Hex conversion failed: {}", e))?;
+        let hex_bytes = self.hex_string_to_bytes(&original_data_hex).map_err(|e| {
+            warn!("Hex conversion failed: {}", e);
+            IError::new(format!("登录失败!"))
+        })?;
 
         let mut buf = vec![0u8; RSA_PRIVATE.size() as usize];
 
         let len = RSA_PRIVATE
             .private_decrypt(&hex_bytes, &mut buf, Padding::NONE)
-            .map_err(|e| format!("Decryption failed: {}", e))?;
+            .map_err(|e| {
+                warn!("Decryption failed: {}", e);
+                IError::new(format!("登录失败!"))
+            })?;
 
         let args = BASE64_STANDARD.encode(&buf[..len]);
         info!("args: {}", args);

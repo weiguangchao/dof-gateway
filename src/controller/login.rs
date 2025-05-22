@@ -69,7 +69,7 @@ pub fn login(request: Json<UserLogin>) -> Json<Response> {
 
     let login_key_result = DOF_SERVICE.generate_login_key(login_result.uid);
     if let Err(e) = login_key_result {
-        return Response::error(e);
+        return Response::error(e.message);
     }
 
     info!("用户登录成功: {}", login_result.username);
