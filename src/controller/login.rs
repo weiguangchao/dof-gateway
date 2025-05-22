@@ -60,7 +60,7 @@ pub fn login(request: Json<UserLogin>) -> Json<Response> {
 
     let result = LOGIN_SERVICE.login(&request.username, &request.password);
     if let Err(e) = result {
-        return Response::error(e);
+        return Response::error(e.message);
     }
 
     let login_result = result.unwrap();

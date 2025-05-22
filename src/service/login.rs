@@ -48,7 +48,7 @@ impl LoginService {
         Ok(username.to_string())
     }
 
-    pub fn login(&self, username: &str, password: &str) -> Result<LoginResult, String> {
+    pub fn login(&self, username: &str, password: &str) -> Result<LoginResult, IError> {
         info!("登录用户: {} 密码: {}", username, password);
 
         // 将password进行md5
@@ -57,17 +57,11 @@ impl LoginService {
         let password_hash = format!("{:x}", password_digest);
 
         let mut conn = MYSQL_SERVICE.get_conn();
-        let query = "SELECT UID FROM d_taiwan.accounts WHERE accountname = ? AND password = ?";
-        let result: Option<i32> = conn.exec_first(query, (username, password_hash)).unwrap();
-
-        if result.is_none() {
-            warn!("账户密码错误: {}", username);
-            return Err(format!("账户密码错误 {}", username));
-        }
+        let uid = self.check_username_password(&mut conn, username, &password_hash)?;
 
         info!("用户登录成功: {}", username);
         Ok(LoginResult {
-            uid: result.unwrap(),
+            uid,
             username: username.to_string(),
         })
     }
@@ -191,6 +185,28 @@ impl LoginService {
             IError::new(format!("用户创建失败!"))
         })
         .map(|result| result.unwrap())
+    }
+
+    fn check_username_password(
+        &self,
+        conn: &mut PooledConn,
+        username: &str,
+        password_hash: &str,
+    ) -> Result<i32, IError> {
+        conn.exec_first::<i32, _, _>(
+            "SELECT UID FROM d_taiwan.accounts WHERE accountname = ? AND password = ?",
+            (username, password_hash),
+        )
+        .map_err(|e| {
+            warn!("查询用户 [{}] 信息失败: {}", username, e);
+            IError::new(format!("查询用户信息失败!"))
+        })
+        .and_then(|result| {
+            result.ok_or_else(|| {
+                warn!("账户密码错误: {}", username);
+                IError::new(format!("账户密码错误!"))
+            })
+        })
     }
 }
 
