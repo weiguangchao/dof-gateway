@@ -13,3 +13,15 @@ cargo install --version 0.1.16 cross
 ```bash
 cross build --target x86_64-unknown-linux-musl --release
 ```
+
+私钥生成
+
+```bash
+openssl genrsa -out rsa_2048_priv.pem 2048
+```
+
+公钥生成
+
+```bash
+openssl rsa -pubout -in rsa_2048_priv.pem -out publickey.pem
+```
