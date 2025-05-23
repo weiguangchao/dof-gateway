@@ -115,13 +115,12 @@ impl ConfigService {
         let login_config = config_result.as_ref().unwrap().get_login();
         let aes_key = login_config.get_aes_key();
         let aes_iv = login_config.get_aes_iv();
-        let aes_key_bytes = hex::decode(aes_key).unwrap();
-        let aes_iv_bytes = hex::decode(aes_iv).unwrap();
-        AesUtils::test_aes_key_iv(
-            &aes_key_bytes.try_into().unwrap(),
-            &aes_iv_bytes.try_into().unwrap(),
-        );
-        info!("login AES Key Iv 加载成功");
+        if let Err(e) = AesUtils::test_aes_key_iv(aes_key, aes_iv) {
+            error!("login AES Key/IV 校验失败: {}", e);
+            process::exit(1);
+        }
+
+        info!("login AES Key/IV 校验成功");
 
         config_result.unwrap()
     }
@@ -141,6 +140,7 @@ impl ConfigService {
         }
 
         info!("RSA私钥加载成功");
+
         private_result.unwrap()
     }
 

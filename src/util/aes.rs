@@ -1,3 +1,4 @@
+use hex;
 use openssl::rand::rand_bytes;
 use openssl::symm::{Cipher, decrypt as symm_decrypt, encrypt as symm_encrypt};
 use std::error::Error;
@@ -37,16 +38,50 @@ impl AesUtils {
         Ok(decrypted)
     }
 
-    pub fn test_aes_key_iv(key: &[u8; 32], iv: &[u8; 16]) {
-        let original_data = b"Hello, World!";
-        // 测试基本加密解密
-        let encrypted = AesUtils::encrypt(original_data, key, iv).unwrap();
-        let decrypted = AesUtils::decrypt(&encrypted, key, iv).unwrap();
+    /// AES-256-CBC 加密 (使用16进制字符串形式的key、iv和data)
+    pub fn encrypt_hex(
+        data_hex: &str,
+        key_hex: &str,
+        iv_hex: &str,
+    ) -> Result<String, Box<dyn Error>> {
+        let data = hex::decode(data_hex)?;
+        let key = hex::decode(key_hex)?;
+        let iv = hex::decode(iv_hex)?;
+
+        let key_array: [u8; 32] = key.try_into().map_err(|_| "Invalid key length")?;
+        let iv_array: [u8; 16] = iv.try_into().map_err(|_| "Invalid IV length")?;
+
+        let encrypted = Self::encrypt(&data, &key_array, &iv_array)?;
+        Ok(hex::encode(encrypted))
+    }
+
+    /// AES-256-CBC 解密 (使用16进制字符串形式的key、iv和data)
+    pub fn decrypt_hex(
+        encrypted_data_hex: &str,
+        key_hex: &str,
+        iv_hex: &str,
+    ) -> Result<String, Box<dyn Error>> {
+        let encrypted_data = hex::decode(encrypted_data_hex)?;
+        let key = hex::decode(key_hex)?;
+        let iv = hex::decode(iv_hex)?;
+
+        let key_array: [u8; 32] = key.try_into().map_err(|_| "Invalid key length")?;
+        let iv_array: [u8; 16] = iv.try_into().map_err(|_| "Invalid IV length")?;
+
+        let decrypted = Self::decrypt(&encrypted_data, &key_array, &iv_array)?;
+        Ok(hex::encode(decrypted))
+    }
+
+    /// 测试AES key和IV是否有效
+    pub fn test_aes_key_iv(key_hex: &str, iv_hex: &str) -> Result<(), Box<dyn Error>> {
+        let data_hex = "48656c6c6f2c20576f726c6421"; // "Hello, World!" in hex
+        let encrypted = Self::encrypt_hex(data_hex, key_hex, iv_hex)?;
+        let decrypted = Self::decrypt_hex(&encrypted, key_hex, iv_hex)?;
         assert_eq!(
-            original_data,
-            decrypted.as_slice(),
+            data_hex, decrypted,
             "Decrypted data should match original data"
         );
+        Ok(())
     }
 }
 
@@ -64,5 +99,24 @@ mod tests {
         let encrypted = AesUtils::encrypt(original_data, &key, &iv).unwrap();
         let decrypted = AesUtils::decrypt(&encrypted, &key, &iv).unwrap();
         assert_eq!(original_data, decrypted.as_slice());
+    }
+
+    #[test]
+    fn test_aes_encryption_decryption_hex() {
+        let key_hex = "0e1a0dfd7c7d406cc3db4ca41017c46172cb94378962904a5039339c3fe5aade";
+        let iv_hex = "d1cc3130c1c8111d9383cfd932b702d7";
+        let data_hex = "48656c6c6f2c20576f726c6421"; // "Hello, World!" in hex
+
+        // 测试16进制字符串形式的加密解密
+        let encrypted = AesUtils::encrypt_hex(data_hex, key_hex, iv_hex).unwrap();
+        let decrypted = AesUtils::decrypt_hex(&encrypted, key_hex, iv_hex).unwrap();
+        assert_eq!(data_hex, decrypted);
+    }
+
+    #[test]
+    fn test_aes_key_iv_validation() {
+        let key_hex = "0e1a0dfd7c7d406cc3db4ca41017c46172cb94378962904a5039339c3fe5aade";
+        let iv_hex = "d1cc3130c1c8111d9383cfd932b702d7";
+        AesUtils::test_aes_key_iv(key_hex, iv_hex).unwrap();
     }
 }
