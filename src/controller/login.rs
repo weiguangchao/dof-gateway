@@ -1,13 +1,22 @@
 use crate::service::services::CONFIG_SERVICE;
 use crate::service::services::DOF_SERVICE;
 use crate::service::services::LOGIN_SERVICE;
+use crate::util::aes::AesUtils;
 use crate::util::response::Response;
 use log::info;
+use log::warn;
+use once_cell::sync::Lazy;
 use rocket::post;
 use rocket::serde::Deserialize;
 use rocket::serde::json::Json;
 use serde_json::json;
 use validator::Validate;
+
+static AES_KEY: Lazy<[u8; 32]> = Lazy::new(|| {
+    let aes_key = CONFIG_SERVICE.get_config().get_aes_key();
+    let aes_key_bytes = hex::decode(aes_key).unwrap().try_into().unwrap();
+    aes_key_bytes
+});
 
 #[derive(Deserialize, Validate)]
 #[serde(crate = "rocket::serde")]
@@ -61,6 +70,32 @@ pub fn login(request: Json<UserLogin>) -> Json<Response> {
         return Response::error(e.message);
     }
 
+    // 生成rand AES密钥
+    let rand_key = AesUtils::generate_key();
+    let rand_iv = AesUtils::generate_iv();
+    // 用AES密钥和IV加密login_key_result
+    let encrypt_content_result =
+        AesUtils::encrypt(&login_key_result.unwrap().as_bytes(), &rand_key, &rand_iv);
+    if let Err(e) = encrypt_content_result {
+        warn!("加密login_key失败: {}", e);
+        return Response::error("登录失败".to_string());
+    }
+
+    // 使用login AEC Key/Iv加密
+    // 将rand_key和rand_iv拼接到一起
+    let combined_key = [&rand_key[..], &rand_iv[..]].concat();
+    let aes_iv = AesUtils::generate_iv();
+    let encrypt_combined_key = AesUtils::encrypt(&combined_key, &AES_KEY, &aes_iv);
+    if let Err(e) = encrypt_combined_key {
+        warn!("加密rand_key rand_iv失败: {}", e);
+        return Response::error("登录失败".to_string());
+    }
+
     info!("用户登录成功: {}", login_result.username);
-    Response::success(json!({ "login_key": login_key_result.unwrap() }))
+
+    Response::success(json!({
+       "login_key": hex::encode(encrypt_content_result.unwrap()),
+       "rand_key": hex::encode(encrypt_combined_key.unwrap()),
+       "a": hex::encode(aes_iv)
+    }))
 }

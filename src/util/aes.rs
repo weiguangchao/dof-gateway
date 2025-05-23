@@ -13,11 +13,21 @@ impl AesUtils {
         key
     }
 
+    pub fn generate_key_hex() -> String {
+        let key = Self::generate_key();
+        hex::encode(key)
+    }
+
     /// 生成随机IV (16 bytes)
     pub fn generate_iv() -> [u8; 16] {
         let mut iv = [0u8; 16];
         rand_bytes(&mut iv).unwrap();
         iv
+    }
+
+    pub fn generate_iv_hex() -> String {
+        let iv = Self::generate_iv();
+        hex::encode(iv)
     }
 
     /// AES-256-CBC 加密
