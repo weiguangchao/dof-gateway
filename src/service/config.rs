@@ -7,20 +7,51 @@ use std::process;
 
 #[derive(Deserialize)]
 pub struct Config {
-    pub port: u16,
-    pub mysql: MysqlConfig,
-    pub secret_key: String,
+    port: u16,
+    mysql: MysqlConfig,
 
     #[serde(skip)]
-    pub rsa_private: Option<Rsa<Private>>,
+    rsa_private: Option<Rsa<Private>>,
+}
+
+impl Config {
+    pub fn get_port(&self) -> u16 {
+        self.port
+    }
+
+    pub fn get_mysql(&self) -> &MysqlConfig {
+        &self.mysql
+    }
+
+    pub fn get_rsa_private(&self) -> Option<&Rsa<Private>> {
+        self.rsa_private.as_ref()
+    }
 }
 
 #[derive(Deserialize)]
 pub struct MysqlConfig {
-    pub host: String,
-    pub port: u16,
-    pub user: String,
-    pub password: String,
+    host: String,
+    port: u16,
+    user: String,
+    password: String,
+}
+
+impl MysqlConfig {
+    pub fn get_host(&self) -> &str {
+        &self.host
+    }
+
+    pub fn get_port(&self) -> u16 {
+        self.port
+    }
+
+    pub fn get_user(&self) -> &str {
+        &self.user
+    }
+
+    pub fn get_password(&self) -> &str {
+        &self.password
+    }
 }
 
 pub struct ConfigService {
@@ -50,7 +81,8 @@ impl ConfigService {
             error!("配置加载失败: {}", e);
             process::exit(1);
         }
-        let config_result = serde_json::from_str(&content_result.unwrap());
+
+        let config_result = serde_json::from_str::<Config>(&content_result.unwrap());
         if let Err(e) = config_result {
             error!("配置解析失败: {}", e);
             process::exit(1);
@@ -75,7 +107,6 @@ impl ConfigService {
         }
 
         info!("RSA私钥加载成功");
-
         private_result.unwrap()
     }
 

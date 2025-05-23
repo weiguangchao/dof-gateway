@@ -56,13 +56,11 @@ pub fn login(request: Json<UserLogin>) -> Json<Response> {
     }
 
     let login_result = result.unwrap();
-    let secret_key = CONFIG_SERVICE.get_config().secret_key.clone();
-
     let login_key_result = DOF_SERVICE.generate_login_key(login_result.uid);
     if let Err(e) = login_key_result {
         return Response::error(e.message);
     }
 
     info!("用户登录成功: {}", login_result.username);
-    Response::success(json!({ "secret_key": secret_key, "login_key": login_key_result.unwrap() }))
+    Response::success(json!({ "login_key": login_key_result.unwrap() }))
 }

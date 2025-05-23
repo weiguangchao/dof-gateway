@@ -5,6 +5,5 @@
     "port": 3306,
     "user": "root",
     "password": ""
-  },
-  "secret_key": "mtwNLSt9HPWUqsxWPaZKL5fDEszubpck"
+  }
 }

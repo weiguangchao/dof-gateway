@@ -13,8 +13,7 @@ const ORIGINAL_DATA_TEMPLATE: &str = "0001FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
 static RSA_PRIVATE: Lazy<Rsa<Private>> = Lazy::new(|| {
     CONFIG_SERVICE
         .get_config()
-        .rsa_private
-        .as_ref()
+        .get_rsa_private()
         .unwrap()
         .clone()
 });

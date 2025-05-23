@@ -9,15 +9,15 @@ pub struct MysqlService {
 
 impl MysqlService {
     pub fn new() -> Self {
-        let config = CONFIG_SERVICE.get_config();
+        let mysql_config = CONFIG_SERVICE.get_config().get_mysql();
 
         // 初始化连接池
         let opts = OptsBuilder::new()
-            .ip_or_hostname(Some(config.mysql.host.clone()))
-            .user(Some(config.mysql.user.clone()))
-            .pass(Some(config.mysql.password.clone()))
+            .ip_or_hostname(Some(mysql_config.get_host().to_string()))
+            .user(Some(mysql_config.get_user().to_string()))
+            .pass(Some(mysql_config.get_password().to_string()))
             .db_name(Some("d_taiwan")) // 默认数据库
-            .tcp_port(config.mysql.port);
+            .tcp_port(mysql_config.get_port());
 
         let pool = Pool::new(opts).unwrap_or_else(|e| {
             error!("Failed to create MySQL connection pool: {}", e);
