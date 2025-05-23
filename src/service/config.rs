@@ -9,6 +9,7 @@ use std::process;
 pub struct Config {
     port: u16,
     mysql: MysqlConfig,
+    login: LoginConfig,
 
     #[serde(skip)]
     rsa_private: Option<Rsa<Private>>,
@@ -21,6 +22,10 @@ impl Config {
 
     pub fn get_mysql(&self) -> &MysqlConfig {
         &self.mysql
+    }
+
+    pub fn get_login(&self) -> &LoginConfig {
+        &self.login
     }
 
     pub fn get_rsa_private(&self) -> Option<&Rsa<Private>> {
@@ -51,6 +56,22 @@ impl MysqlConfig {
 
     pub fn get_password(&self) -> &str {
         &self.password
+    }
+}
+
+#[derive(Deserialize)]
+pub struct LoginConfig {
+    aes_key: String,
+    aes_iv: String,
+}
+
+impl LoginConfig {
+    pub fn get_aes_key(&self) -> &str {
+        &self.aes_key
+    }
+
+    pub fn get_aes_iv(&self) -> &str {
+        &self.aes_iv
     }
 }
 
@@ -112,5 +133,45 @@ impl ConfigService {
 
     pub fn get_config(&self) -> &Config {
         self.config.as_ref().unwrap()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::env;
+
+    #[test]
+    fn test_config_service_initialization() {
+        // 设置测试环境变量
+        unsafe {
+            env::set_var("RUST_LOG", "info");
+        }
+        let _ = env_logger::try_init();
+
+        // 创建 ConfigService 实例
+        let config_service = ConfigService::new();
+        let config = config_service.get_config();
+
+        // 打印配置信息
+        println!("\n=== Config Service Test ===");
+        println!("Port: {}", config.get_port());
+        println!("\nMySQL Config:");
+        println!("  Host: {}", config.get_mysql().get_host());
+        println!("  Port: {}", config.get_mysql().get_port());
+        println!("  User: {}", config.get_mysql().get_user());
+        println!("  Password: {}", config.get_mysql().get_password());
+        println!("\nLogin Config:");
+        println!("  AES Key: {}", config.get_login().get_aes_key());
+        println!("  AES IV: {}", config.get_login().get_aes_iv());
+        println!(
+            "\nRSA Private Key: {}",
+            if config.get_rsa_private().is_some() {
+                "Loaded"
+            } else {
+                "Not loaded"
+            }
+        );
+        println!("========================\n");
     }
 }

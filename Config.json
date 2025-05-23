@@ -5,5 +5,9 @@
     "port": 3306,
     "user": "root",
     "password": ""
+  },
+  "login": {
+    "aes_key": "0e1a0dfd7c7d406cc3db4ca41017c46172cb94378962904a5039339c3fe5aade",
+    "aes_iv": "d1cc3130c1c8111d9383cfd932b702d7"
   }
 }
