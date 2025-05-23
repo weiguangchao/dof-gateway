@@ -121,6 +121,7 @@ impl ConfigService {
             &aes_key_bytes.try_into().unwrap(),
             &aes_iv_bytes.try_into().unwrap(),
         );
+        info!("login AES Key Iv 加载成功");
 
         config_result.unwrap()
     }
