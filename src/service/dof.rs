@@ -1,6 +1,7 @@
 use crate::service::services::CONFIG_SERVICE;
 use crate::util::error::IError;
 use base64::{Engine as _, prelude::BASE64_STANDARD};
+use hex;
 use log::warn;
 use log::{debug, info};
 use once_cell::sync::Lazy;
@@ -34,7 +35,7 @@ impl DofService {
         let original_data_hex = ORIGINAL_DATA_TEMPLATE.replace("{UID}", &uid_hex);
         debug!("original_data_hex: {}", original_data_hex);
 
-        let hex_bytes = self.hex_string_to_bytes(&original_data_hex);
+        let hex_bytes = hex::decode(&original_data_hex).unwrap();
         let mut buf = vec![0u8; RSA_PRIVATE.size() as usize];
 
         let len = RSA_PRIVATE
@@ -47,26 +48,5 @@ impl DofService {
         info!("args: {}", args);
 
         Ok(args)
-    }
-
-    fn hex_string_to_bytes(&self, hex: &str) -> Vec<u8> {
-        // 1. 使用迭代器链式处理，避免中间字符串分配
-        let clean_hex: String = hex.chars().filter(|c| !c.is_whitespace()).collect();
-
-        // 2. 使用 match 替代 if-else，更符合 Rust 风格
-        let padded_hex = match clean_hex.len() % 2 {
-            0 => clean_hex,
-            _ => format!("{}0", clean_hex),
-        };
-
-        // 3. 直接返回解码结果
-        padded_hex
-            .as_bytes()
-            .chunks(2)
-            .map(|chunk| {
-                let s = std::str::from_utf8(chunk).unwrap();
-                u8::from_str_radix(s, 16).unwrap()
-            })
-            .collect()
     }
 }

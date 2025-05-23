@@ -1,3 +1,4 @@
+use crate::util::aes::AesUtils;
 use log::{error, info};
 use openssl::pkey::Private;
 use openssl::rsa::Rsa;
@@ -109,6 +110,17 @@ impl ConfigService {
             process::exit(1);
         }
         info!("配置加载成功");
+
+        // 测试login的aes_key和aes_iv
+        let login_config = config_result.as_ref().unwrap().get_login();
+        let aes_key = login_config.get_aes_key();
+        let aes_iv = login_config.get_aes_iv();
+        let aes_key_bytes = hex::decode(aes_key).unwrap();
+        let aes_iv_bytes = hex::decode(aes_iv).unwrap();
+        AesUtils::test_aes_key_iv(
+            &aes_key_bytes.try_into().unwrap(),
+            &aes_iv_bytes.try_into().unwrap(),
+        );
 
         config_result.unwrap()
     }

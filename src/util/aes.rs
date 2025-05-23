@@ -36,6 +36,18 @@ impl AesUtils {
         let decrypted = symm_decrypt(cipher, key, Some(iv), encrypted_data)?;
         Ok(decrypted)
     }
+
+    pub fn test_aes_key_iv(key: &[u8; 32], iv: &[u8; 16]) {
+        let original_data = b"Hello, World!";
+        // 测试基本加密解密
+        let encrypted = AesUtils::encrypt(original_data, key, iv).unwrap();
+        let decrypted = AesUtils::decrypt(&encrypted, key, iv).unwrap();
+        assert_eq!(
+            original_data,
+            decrypted.as_slice(),
+            "Decrypted data should match original data"
+        );
+    }
 }
 
 #[cfg(test)]
