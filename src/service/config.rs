@@ -9,8 +9,8 @@ use std::process;
 #[derive(Deserialize)]
 pub struct Config {
     port: u16,
+    aes_key: String,
     mysql: MysqlConfig,
-    login: LoginConfig,
 
     #[serde(skip)]
     rsa_private: Option<Rsa<Private>>,
@@ -25,8 +25,8 @@ impl Config {
         &self.mysql
     }
 
-    pub fn get_login(&self) -> &LoginConfig {
-        &self.login
+    pub fn get_aes_key(&self) -> &str {
+        &self.aes_key
     }
 
     pub fn get_rsa_private(&self) -> Option<&Rsa<Private>> {
@@ -57,22 +57,6 @@ impl MysqlConfig {
 
     pub fn get_password(&self) -> &str {
         &self.password
-    }
-}
-
-#[derive(Deserialize)]
-pub struct LoginConfig {
-    aes_key: String,
-    aes_iv: String,
-}
-
-impl LoginConfig {
-    pub fn get_aes_key(&self) -> &str {
-        &self.aes_key
-    }
-
-    pub fn get_aes_iv(&self) -> &str {
-        &self.aes_iv
     }
 }
 
@@ -112,15 +96,14 @@ impl ConfigService {
         info!("配置加载成功");
 
         // 测试login的aes_key和aes_iv
-        let login_config = config_result.as_ref().unwrap().get_login();
-        let aes_key = login_config.get_aes_key();
-        let aes_iv = login_config.get_aes_iv();
-        if let Err(e) = AesUtils::test_aes_key_iv(aes_key, aes_iv) {
-            error!("login AES Key/IV 校验失败: {}", e);
+        let aes_key = config_result.as_ref().unwrap().get_aes_key();
+        let aes_iv = AesUtils::generate_iv();
+        if let Err(e) = AesUtils::test_aes_key_iv(aes_key, &hex::encode(aes_iv)) {
+            error!("login AES Key 校验失败: {}", e);
             process::exit(1);
         }
 
-        info!("login AES Key/IV 校验成功");
+        info!("login AES Key 校验成功");
 
         config_result.unwrap()
     }
@@ -175,8 +158,7 @@ mod tests {
         println!("  User: {}", config.get_mysql().get_user());
         println!("  Password: {}", config.get_mysql().get_password());
         println!("\nLogin Config:");
-        println!("  AES Key: {}", config.get_login().get_aes_key());
-        println!("  AES IV: {}", config.get_login().get_aes_iv());
+        println!("  AES Key: {}", config.get_aes_key());
         println!(
             "\nRSA Private Key: {}",
             if config.get_rsa_private().is_some() {
