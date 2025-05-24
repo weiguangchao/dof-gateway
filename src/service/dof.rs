@@ -44,9 +44,9 @@ impl DofService {
                 warn!("Decryption failed: {}", e);
                 IError::new(format!("登录失败!"))
             })?;
-        let args = BASE64_STANDARD.encode(&buf[..len]);
-        info!("args: {}", args);
+        let arg = BASE64_STANDARD.encode(&buf[..len]);
+        info!("arg: {}", arg);
 
-        Ok(args)
+        Ok(arg)
     }
 }
