@@ -98,6 +98,6 @@ pub fn login(request: Json<UserLogin>) -> Json<Response> {
     Response::success(json!({
        "login_key": hex::encode(encrypt_content_result.unwrap()),
        "rand_key": hex::encode(encrypt_combined_key.unwrap()),
-       "a": hex::encode(aes_iv)
+       "iv": hex::encode(aes_iv)
     }))
 }
