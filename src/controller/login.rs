@@ -87,7 +87,7 @@ pub fn login(request: Json<UserLogin>) -> Json<Response> {
     }
 
     // 调用服务层统一生成加密参数
-    let (login_key, rand_key, iv) =
+    let (login_key, common_key, iv) =
         match LOGIN_SERVICE.generate_login_params(&login_key_result.unwrap()) {
             Ok(res) => res,
             Err(e) => return Response::error(e.message),
@@ -97,7 +97,7 @@ pub fn login(request: Json<UserLogin>) -> Json<Response> {
 
     Response::success(json!({
        "login_key": login_key,
-       "rand_key": rand_key,
+       "common_key": common_key,
        "iv": iv
     }))
 }
