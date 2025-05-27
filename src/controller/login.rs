@@ -3,6 +3,7 @@ use crate::service::services::CONFIG_SERVICE;
 use crate::service::services::DOF_SERVICE;
 use crate::service::services::LOGIN_SERVICE;
 use crate::util::aes::AesUtils;
+use crate::util::error::IError;
 use crate::util::response::Response;
 use log::info;
 use log::warn;
@@ -22,7 +23,7 @@ static AES_KEY: Lazy<[u8; 32]> = Lazy::new(|| {
 
 #[derive(Deserialize, Validate, Debug)]
 #[serde(crate = "rocket::serde")]
-pub struct UserRegister {
+pub struct UserLogin {
     #[validate(length(min = 6, max = 12))]
     username: String,
 
@@ -41,44 +42,10 @@ pub struct UserRegister {
     ////////////////////////////////////////////////////
 }
 
-#[derive(Deserialize, Validate)]
-#[serde(crate = "rocket::serde")]
-pub struct UserLogin {
-    #[validate(length(min = 6, max = 12))]
-    username: String,
-
-    #[validate(length(min = 8, max = 16))]
-    password: String,
-}
-
 #[post("/register", data = "<request>", format = "json")]
-pub fn register(request: Json<UserRegister>) -> Json<Response> {
-    let request_result = request.validate();
-    if let Err(e) = request_result {
-        return Response::error(e.to_string());
-    }
-
-    // 获取当前时间戳
-    let current_timestamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as i64;
-    // 检查时间戳是否在5分钟内
-    if (current_timestamp - request.timestamp).abs() > 300 {
-        return Response::error("请求已过期!".to_string());
-    }
-
-    let username = request.username.as_bytes();
-    let password = request.password.as_bytes();
-    let timestamp_str = request.timestamp.to_string();
-    let timestamp = timestamp_str.as_bytes();
-    let nonce = request.nonce.as_bytes();
-    let data = [username, password, timestamp, nonce].concat();
-
-    let auth_result = AUTH_SERVICE.check_auth(&data, &request.hash);
-    if !auth_result {
-        warn!("认证失败: {:?}", request);
-        return Response::error("认证失败".to_string());
+pub fn register(request: Json<UserLogin>) -> Json<Response> {
+    if let Err(e) = pre_login(&request) {
+        return Response::error(e.message);
     }
 
     let result = LOGIN_SERVICE.register(&request.username, &request.password);
@@ -92,9 +59,8 @@ pub fn register(request: Json<UserRegister>) -> Json<Response> {
 
 #[post("/login", data = "<request>", format = "json")]
 pub fn login(request: Json<UserLogin>) -> Json<Response> {
-    let request_result = request.validate();
-    if let Err(e) = request_result {
-        return Response::error(e.to_string());
+    if let Err(e) = pre_login(&request) {
+        return Response::error(e.message);
     }
 
     let result = LOGIN_SERVICE.login(&request.username, &request.password);
@@ -136,4 +102,36 @@ pub fn login(request: Json<UserLogin>) -> Json<Response> {
        "rand_key": hex::encode(encrypt_combined_key.unwrap()),
        "iv": hex::encode(aes_iv)
     }))
+}
+
+fn pre_login(request: &UserLogin) -> Result<(), IError> {
+    let request_result = request.validate();
+    if let Err(e) = request_result {
+        return Err(IError::new(e.to_string()));
+    }
+
+    // 获取当前时间戳
+    let current_timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    // 检查时间戳是否在5分钟内
+    if (current_timestamp - request.timestamp).abs() > 300 {
+        return Err(IError::new("请求已过期!".to_string()));
+    }
+
+    let username = request.username.as_bytes();
+    let password = request.password.as_bytes();
+    let timestamp_str = request.timestamp.to_string();
+    let timestamp = timestamp_str.as_bytes();
+    let nonce = request.nonce.as_bytes();
+    let data = [username, password, timestamp, nonce].concat();
+
+    let auth_result = AUTH_SERVICE.check_auth(&data, &request.hash);
+    if !auth_result {
+        warn!("认证失败: {:?}", request);
+        return Err(IError::new("认证失败".to_string()));
+    }
+
+    Ok(())
 }
