@@ -1,9 +1,27 @@
+use crate::service::services::CONFIG_SERVICE;
 use crate::service::services::MYSQL_SERVICE;
+use crate::util::aes::AesUtils;
 use crate::util::error::IError;
+use hex;
 use log::{debug, info, warn};
 use mysql::PooledConn;
 use mysql::params;
 use mysql::prelude::Queryable;
+use once_cell::sync::Lazy;
+use std::collections::BTreeMap;
+use std::collections::HashMap;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+static AES_KEY: Lazy<[u8; 32]> = Lazy::new(|| {
+    let aes_key = CONFIG_SERVICE.get_config().get_aes_key();
+    let aes_key_bytes = hex::decode(aes_key).unwrap().try_into().unwrap();
+    aes_key_bytes
+});
+
+static AES_KEY_HEX: Lazy<String> = Lazy::new(|| {
+    let aes_key = CONFIG_SERVICE.get_config().get_aes_key();
+    aes_key.to_string()
+});
 
 pub struct LoginService {}
 
@@ -15,6 +33,61 @@ pub struct LoginResult {
 impl LoginService {
     pub fn new() -> Self {
         Self {}
+    }
+
+    pub fn check_auth_params(&self, params: &HashMap<&str, String>) -> Result<(), IError> {
+        // 获取当前时间戳
+        let current_timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+
+        // 从参数中获取必要字段
+        let timestamp = params
+            .get("timestamp")
+            .and_then(|value| value.parse::<i64>().ok())
+            .ok_or_else(|| IError::new("缺少timestamp参数".to_string()))?;
+
+        let nonce = params
+            .get("nonce")
+            .ok_or_else(|| IError::new("缺少nonce参数".to_string()))?;
+
+        let hash = params
+            .get("hash")
+            .ok_or_else(|| IError::new("缺少hash参数".to_string()))?;
+
+        // 检查时间戳是否在5分钟内
+        if (current_timestamp - timestamp).abs() > 300 {
+            return Err(IError::new("请求已过期!".to_string()));
+        }
+
+        // 将除timestamp、nonce、hash外的参数按字典序排序
+        let mut sorted_params = BTreeMap::new();
+        for (key, value) in params {
+            if key != &"timestamp" && key != &"nonce" && key != &"hash" {
+                sorted_params.insert(*key, value);
+            }
+        }
+
+        // 拼接参数值
+        let mut data = String::new();
+        for (_, value) in sorted_params {
+            data.push_str(&value);
+        }
+
+        // 拼接timestamp、nonce和AES_KEY_HEX
+        let timestamp_str = timestamp.to_string();
+        data.push_str(&timestamp_str);
+        data.push_str(nonce);
+        data.push_str(&AES_KEY_HEX);
+
+        let compute_hash = md5::compute(data.as_bytes());
+        let hash_bytes = hex::decode(hash).unwrap();
+        if compute_hash.to_vec() != hash_bytes {
+            return Err(IError::new("认证失败!".to_string()));
+        }
+
+        Ok(())
     }
 
     pub fn register(&self, username: &str, password: &str) -> Result<String, IError> {
@@ -61,6 +134,38 @@ impl LoginService {
         })
     }
 
+    pub fn generate_login_params(
+        &self,
+        login_key: &str,
+    ) -> Result<(String, String, String), IError> {
+        // 生成rand AES密钥
+        let rand_key = AesUtils::generate_key();
+        let rand_iv = AesUtils::generate_iv();
+        // 用AES密钥和IV加密login_key
+        let encrypt_content_result = AesUtils::encrypt(login_key.as_bytes(), &rand_key, &rand_iv);
+        if let Err(e) = encrypt_content_result {
+            log::warn!("加密login_key失败: {}", e);
+            return Err(IError::new("登录失败".to_string()));
+        }
+
+        // 使用login AEC Key/Iv加密
+        // 将rand_key和rand_iv拼接到一起
+        let combined_key = [&rand_key[..], &rand_iv[..]].concat();
+        let aes_iv = AesUtils::generate_iv();
+        let encrypt_combined_key = AesUtils::encrypt(&combined_key, &AES_KEY, &aes_iv);
+        if let Err(e) = encrypt_combined_key {
+            log::warn!("加密rand_key rand_iv失败: {}", e);
+            return Err(IError::new("登录失败".to_string()));
+        }
+
+        Ok((
+            hex::encode(encrypt_content_result.unwrap()),
+            hex::encode(encrypt_combined_key.unwrap()),
+            hex::encode(aes_iv),
+        ))
+    }
+
+    // --- private methods below ---
     fn init_user_data(
         &self,
         conn: &mut PooledConn,
@@ -140,7 +245,7 @@ impl LoginService {
         Ok(())
     }
 
-    pub fn is_user_exists(&self, conn: &mut PooledConn, username: &str) -> Result<bool, IError> {
+    fn is_user_exists(&self, conn: &mut PooledConn, username: &str) -> Result<bool, IError> {
         conn.exec_first::<i32, _, _>(
             "SELECT UID FROM d_taiwan.accounts WHERE accountname = ? LIMIT 1",
             (username,),

@@ -1,25 +1,13 @@
-use crate::service::services::AUTH_SERVICE;
-use crate::service::services::CONFIG_SERVICE;
 use crate::service::services::DOF_SERVICE;
 use crate::service::services::LOGIN_SERVICE;
-use crate::util::aes::AesUtils;
-use crate::util::error::IError;
 use crate::util::response::Response;
 use log::info;
-use log::warn;
-use once_cell::sync::Lazy;
 use rocket::post;
 use rocket::serde::Deserialize;
 use rocket::serde::json::Json;
 use serde_json::json;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::collections::HashMap;
 use validator::Validate;
-
-static AES_KEY: Lazy<[u8; 32]> = Lazy::new(|| {
-    let aes_key = CONFIG_SERVICE.get_config().get_aes_key();
-    let aes_key_bytes = hex::decode(aes_key).unwrap().try_into().unwrap();
-    aes_key_bytes
-});
 
 #[derive(Deserialize, Validate, Debug)]
 #[serde(crate = "rocket::serde")]
@@ -44,7 +32,19 @@ pub struct UserLogin {
 
 #[post("/register", data = "<request>", format = "json")]
 pub fn register(request: Json<UserLogin>) -> Json<Response> {
-    if let Err(e) = pre_login(&request) {
+    let request_result = request.validate();
+    if let Err(e) = request_result {
+        return Response::error(e.to_string());
+    }
+
+    let mut params = HashMap::new();
+    params.insert("username", request.username.clone());
+    params.insert("password", request.password.clone());
+    params.insert("timestamp", request.timestamp.to_string());
+    params.insert("nonce", request.nonce.clone());
+    params.insert("hash", request.hash.clone());
+
+    if let Err(e) = LOGIN_SERVICE.check_auth_params(&params) {
         return Response::error(e.message);
     }
 
@@ -59,7 +59,19 @@ pub fn register(request: Json<UserLogin>) -> Json<Response> {
 
 #[post("/login", data = "<request>", format = "json")]
 pub fn login(request: Json<UserLogin>) -> Json<Response> {
-    if let Err(e) = pre_login(&request) {
+    let request_result = request.validate();
+    if let Err(e) = request_result {
+        return Response::error(e.to_string());
+    }
+
+    let mut params = HashMap::new();
+    params.insert("username", request.username.clone());
+    params.insert("password", request.password.clone());
+    params.insert("timestamp", request.timestamp.to_string());
+    params.insert("nonce", request.nonce.clone());
+    params.insert("hash", request.hash.clone());
+
+    if let Err(e) = LOGIN_SERVICE.check_auth_params(&params) {
         return Response::error(e.message);
     }
 
@@ -74,64 +86,18 @@ pub fn login(request: Json<UserLogin>) -> Json<Response> {
         return Response::error(e.message);
     }
 
-    // 生成rand AES密钥
-    let rand_key = AesUtils::generate_key();
-    let rand_iv = AesUtils::generate_iv();
-    // 用AES密钥和IV加密login_key_result
-    let encrypt_content_result =
-        AesUtils::encrypt(&login_key_result.unwrap().as_bytes(), &rand_key, &rand_iv);
-    if let Err(e) = encrypt_content_result {
-        warn!("加密login_key失败: {}", e);
-        return Response::error("登录失败".to_string());
-    }
-
-    // 使用login AEC Key/Iv加密
-    // 将rand_key和rand_iv拼接到一起
-    let combined_key = [&rand_key[..], &rand_iv[..]].concat();
-    let aes_iv = AesUtils::generate_iv();
-    let encrypt_combined_key = AesUtils::encrypt(&combined_key, &AES_KEY, &aes_iv);
-    if let Err(e) = encrypt_combined_key {
-        warn!("加密rand_key rand_iv失败: {}", e);
-        return Response::error("登录失败".to_string());
-    }
+    // 调用服务层统一生成加密参数
+    let (login_key, rand_key, iv) =
+        match LOGIN_SERVICE.generate_login_params(&login_key_result.unwrap()) {
+            Ok(res) => res,
+            Err(e) => return Response::error(e.message),
+        };
 
     info!("用户登录成功: {}", login_result.username);
 
     Response::success(json!({
-       "login_key": hex::encode(encrypt_content_result.unwrap()),
-       "rand_key": hex::encode(encrypt_combined_key.unwrap()),
-       "iv": hex::encode(aes_iv)
+       "login_key": login_key,
+       "rand_key": rand_key,
+       "iv": iv
     }))
-}
-
-fn pre_login(request: &UserLogin) -> Result<(), IError> {
-    let request_result = request.validate();
-    if let Err(e) = request_result {
-        return Err(IError::new(e.to_string()));
-    }
-
-    // 获取当前时间戳
-    let current_timestamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as i64;
-    // 检查时间戳是否在5分钟内
-    if (current_timestamp - request.timestamp).abs() > 300 {
-        return Err(IError::new("请求已过期!".to_string()));
-    }
-
-    let username = request.username.as_bytes();
-    let password = request.password.as_bytes();
-    let timestamp_str = request.timestamp.to_string();
-    let timestamp = timestamp_str.as_bytes();
-    let nonce = request.nonce.as_bytes();
-    let data = [username, password, timestamp, nonce].concat();
-
-    let auth_result = AUTH_SERVICE.check_auth(&data, &request.hash);
-    if !auth_result {
-        warn!("认证失败: {:?}", request);
-        return Err(IError::new("认证失败".to_string()));
-    }
-
-    Ok(())
 }
