@@ -1,0 +1,19 @@
+#!/bin/bash
+
+# 检查Gateway进程是否存在
+pid=$(pgrep -f "./Gateway")
+if [ ! -z "$pid" ]; then
+    echo "Gateway is running with PID: $pid"
+    echo "Stopping Gateway..."
+    kill $pid
+    # 等待进程完全终止
+    sleep 2
+    # 如果进程还在运行，强制终止
+    if ps -p $pid >/dev/null; then
+        echo "Force killing Gateway..."
+        kill -9 $pid
+    fi
+    echo "Gateway stopped"
+else
+    echo "Gateway is not running"
+fi
