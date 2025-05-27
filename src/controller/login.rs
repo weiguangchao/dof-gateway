@@ -1,3 +1,4 @@
+use crate::service::services::AUTH_SERVICE;
 use crate::service::services::CONFIG_SERVICE;
 use crate::service::services::DOF_SERVICE;
 use crate::service::services::LOGIN_SERVICE;
@@ -10,6 +11,7 @@ use rocket::post;
 use rocket::serde::Deserialize;
 use rocket::serde::json::Json;
 use serde_json::json;
+use std::time::{SystemTime, UNIX_EPOCH};
 use validator::Validate;
 
 static AES_KEY: Lazy<[u8; 32]> = Lazy::new(|| {
@@ -18,7 +20,7 @@ static AES_KEY: Lazy<[u8; 32]> = Lazy::new(|| {
     aes_key_bytes
 });
 
-#[derive(Deserialize, Validate)]
+#[derive(Deserialize, Validate, Debug)]
 #[serde(crate = "rocket::serde")]
 pub struct UserRegister {
     #[validate(length(min = 6, max = 12))]
@@ -26,6 +28,17 @@ pub struct UserRegister {
 
     #[validate(length(min = 8, max = 16))]
     password: String,
+
+    ////////////////////////////////////////////////////
+    #[validate(range(min = 0))]
+    timestamp: i64,
+
+    #[validate(length(equal = 6))]
+    nonce: String,
+
+    #[validate(length(equal = 32))]
+    hash: String,
+    ////////////////////////////////////////////////////
 }
 
 #[derive(Deserialize, Validate)]
@@ -43,6 +56,29 @@ pub fn register(request: Json<UserRegister>) -> Json<Response> {
     let request_result = request.validate();
     if let Err(e) = request_result {
         return Response::error(e.to_string());
+    }
+
+    // 获取当前时间戳
+    let current_timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    // 检查时间戳是否在5分钟内
+    if (current_timestamp - request.timestamp).abs() > 300 {
+        return Response::error("请求已过期!".to_string());
+    }
+
+    let username = request.username.as_bytes();
+    let password = request.password.as_bytes();
+    let timestamp_str = request.timestamp.to_string();
+    let timestamp = timestamp_str.as_bytes();
+    let nonce = request.nonce.as_bytes();
+    let data = [username, password, timestamp, nonce].concat();
+
+    let auth_result = AUTH_SERVICE.check_auth(&data, &request.hash);
+    if !auth_result {
+        warn!("认证失败: {:?}", request);
+        return Response::error("认证失败".to_string());
     }
 
     let result = LOGIN_SERVICE.register(&request.username, &request.password);
