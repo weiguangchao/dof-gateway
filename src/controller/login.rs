@@ -21,8 +21,9 @@ static AES_KEY: Lazy<[u8; 32]> = Lazy::new(|| {
 #[derive(Deserialize, Validate)]
 #[serde(crate = "rocket::serde")]
 pub struct UserRegister {
-    #[validate(length(min = 6, max = 10))]
+    #[validate(length(min = 6, max = 12))]
     username: String,
+
     #[validate(length(min = 8, max = 16))]
     password: String,
 }
@@ -30,8 +31,9 @@ pub struct UserRegister {
 #[derive(Deserialize, Validate)]
 #[serde(crate = "rocket::serde")]
 pub struct UserLogin {
-    #[validate(length(min = 6, max = 10))]
+    #[validate(length(min = 6, max = 12))]
     username: String,
+
     #[validate(length(min = 8, max = 16))]
     password: String,
 }
