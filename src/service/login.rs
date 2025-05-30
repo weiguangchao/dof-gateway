@@ -23,6 +23,8 @@ static AES_KEY_HEX: Lazy<String> = Lazy::new(|| {
     aes_key.to_string()
 });
 
+const UID_START: i32 = 18000000;
+
 pub struct LoginService {}
 
 pub struct LoginResult {
@@ -263,10 +265,24 @@ impl LoginService {
         username: &str,
         password_hash: &str,
     ) -> Result<i32, IError> {
+        // 获取新UID
+        let uid = conn
+            .exec_first::<i32, _, _>(
+                "select UID from d_taiwan.accounts order by UID desc limit 1",
+                (),
+            )
+            .map_err(|e| {
+                warn!("获取UID失败: {}", e);
+                IError::new(format!("用户创建失败!"))
+            })
+            .map(|result| result.map(|last_uid| last_uid + 1).unwrap_or(UID_START))?;
+
+        info!("新用户UID: {}", uid);
+
         // 插入账号
         conn.exec_drop(
-            "INSERT INTO d_taiwan.accounts (accountname, password, VIP) VALUES (?, ?, 0)",
-            (username, password_hash),
+            "INSERT INTO d_taiwan.accounts (UID, accountname, password, VIP) VALUES (?, ?, ?, 0)",
+            (uid, username, password_hash),
         )
         .map_err(|e| {
             warn!("插入账号表失败: {}", e);
@@ -275,16 +291,7 @@ impl LoginService {
 
         debug!("插入账号表成功: {}", username);
 
-        // 获取新插入的UID
-        conn.exec_first(
-            "SELECT UID FROM d_taiwan.accounts WHERE accountname = ? LIMIT 1",
-            (username,),
-        )
-        .map_err(|e| {
-            warn!("获取UID失败: {}", e);
-            IError::new(format!("用户创建失败!"))
-        })
-        .map(|result| result.unwrap())
+        Ok(uid)
     }
 
     fn check_username_password(
