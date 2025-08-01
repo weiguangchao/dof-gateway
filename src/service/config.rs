@@ -1,7 +1,6 @@
 use crate::util::aes::AesUtils;
 use log::{error, info};
-use openssl::pkey::Private;
-use openssl::rsa::Rsa;
+use rsa::{RsaPrivateKey, pkcs8::DecodePrivateKey};
 use serde::Deserialize;
 use std::fs;
 use std::process;
@@ -13,7 +12,7 @@ pub struct Config {
     mysql: MysqlConfig,
 
     #[serde(skip)]
-    rsa_private: Option<Rsa<Private>>,
+    rsa_private: Option<RsaPrivateKey>,
 }
 
 impl Config {
@@ -29,7 +28,7 @@ impl Config {
         &self.aes_key
     }
 
-    pub fn get_rsa_private(&self) -> Option<&Rsa<Private>> {
+    pub fn get_rsa_private(&self) -> Option<&RsaPrivateKey> {
         self.rsa_private.as_ref()
     }
 }
@@ -109,14 +108,14 @@ impl ConfigService {
     }
 
     // 5. 拆分 RSA 私钥加载逻辑
-    fn load_rsa_private_key() -> Rsa<Private> {
+    fn load_rsa_private_key() -> RsaPrivateKey {
         let pem_result = fs::read_to_string("privatekey.pem");
         if let Err(e) = pem_result {
             error!("RSA私钥加载失败: {}", e);
             process::exit(1);
         }
 
-        let private_result = Rsa::private_key_from_pem(pem_result.unwrap().as_bytes());
+        let private_result = RsaPrivateKey::from_pkcs8_pem(&pem_result.unwrap());
         if let Err(e) = private_result {
             error!("RSA私钥解析失败: {}", e);
             process::exit(1);

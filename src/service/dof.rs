@@ -5,13 +5,11 @@ use hex;
 use log::warn;
 use log::{debug, info};
 use once_cell::sync::Lazy;
-use openssl::pkey::Private;
-use openssl::rsa::Padding;
-use openssl::rsa::Rsa;
+use rsa::{Pkcs1v15Encrypt, RsaPrivateKey};
 
 const ORIGINAL_DATA_TEMPLATE: &str = "0001FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF{UID}010101010101010101010101010101010101010101010101010101010101010155914510010403030101";
 
-static RSA_PRIVATE: Lazy<Rsa<Private>> = Lazy::new(|| {
+static RSA_PRIVATE: Lazy<RsaPrivateKey> = Lazy::new(|| {
     CONFIG_SERVICE
         .get_config()
         .get_rsa_private()
@@ -36,15 +34,16 @@ impl DofService {
         debug!("original_data_hex: {}", original_data_hex);
 
         let hex_bytes = hex::decode(&original_data_hex).unwrap();
-        let mut buf = vec![0u8; RSA_PRIVATE.size() as usize];
 
-        let len = RSA_PRIVATE
-            .private_decrypt(&hex_bytes, &mut buf, Padding::NONE)
+        // 使用纯 Rust RSA 实现
+        let decrypted = RSA_PRIVATE
+            .decrypt(Pkcs1v15Encrypt, &hex_bytes)
             .map_err(|e| {
                 warn!("Decryption failed: {}", e);
                 IError::new(format!("登录失败!"))
             })?;
-        let arg = BASE64_STANDARD.encode(&buf[..len]);
+
+        let arg = BASE64_STANDARD.encode(&decrypted);
         info!("arg: {}", arg);
 
         Ok(arg)
