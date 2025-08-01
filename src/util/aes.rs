@@ -31,17 +31,51 @@ impl AesUtils {
         hex::encode(iv)
     }
 
+    /// PKCS7填充
+    fn pkcs7_pad(data: &[u8]) -> Vec<u8> {
+        let block_size = 16;
+        let padding_len = block_size - (data.len() % block_size);
+        let mut padded = data.to_vec();
+        padded.extend(std::iter::repeat(padding_len as u8).take(padding_len));
+        padded
+    }
+
+    /// PKCS7去填充
+    fn pkcs7_unpad(data: &[u8]) -> Result<Vec<u8>, Box<dyn Error>> {
+        if data.is_empty() {
+            return Err("Empty data cannot be unpadded".into());
+        }
+        
+        let padding_len = data[data.len() - 1] as usize;
+        if padding_len == 0 || padding_len > 16 {
+            return Err("Invalid padding".into());
+        }
+        
+        if data.len() < padding_len {
+            return Err("Data too short for padding".into());
+        }
+        
+        // 验证所有填充字节都正确
+        for i in (data.len() - padding_len)..data.len() {
+            if data[i] != padding_len as u8 {
+                return Err("Invalid padding bytes".into());
+            }
+        }
+        
+        Ok(data[..data.len() - padding_len].to_vec())
+    }
+
     /// AES-256-CBC 加密
     pub fn encrypt(data: &[u8], key: &[u8; 32], iv: &[u8; 16]) -> Result<Vec<u8>, Box<dyn Error>> {
-        // 简单的实现，使用 AES-256 加密
-        // 注意：这是一个简化的实现，实际生产环境可能需要更完整的 CBC 模式
+        // 使用PKCS7填充数据
+        let padded_data = Self::pkcs7_pad(data);
         let mut encrypted = Vec::new();
         let mut current_iv = iv.to_vec();
 
         // 分块处理数据
-        for chunk in data.chunks(16) {
+        for chunk in padded_data.chunks(16) {
             let mut block = [0u8; 16];
-            block[..chunk.len()].copy_from_slice(chunk);
+            block.copy_from_slice(chunk);
 
             // XOR with IV
             for i in 0..16 {
@@ -66,7 +100,6 @@ impl AesUtils {
         key: &[u8; 32],
         iv: &[u8; 16],
     ) -> Result<Vec<u8>, Box<dyn Error>> {
-        // 简单的实现，使用 AES-256 解密
         let mut decrypted = Vec::new();
         let mut current_iv = iv.to_vec();
 
@@ -93,7 +126,8 @@ impl AesUtils {
             current_iv = chunk.to_vec();
         }
 
-        Ok(decrypted)
+        // 移除PKCS7填充
+        Self::pkcs7_unpad(&decrypted)
     }
 
     /// AES-256-CBC 加密 (使用16进制字符串形式的key、iv和data)
