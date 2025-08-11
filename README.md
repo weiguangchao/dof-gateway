@@ -1,17 +1,17 @@
 # DOF Gateway
 
-使用 cross 跨平台编译
+## 编译
 
-安装老版本 cross
+1.安装 cross
 
 ```bash
-cargo install --version 0.1.16 cross
+cargo install cross --git https://github.com/cross-rs/cross
 ```
 
-编译
+2.编译
 
 ```bash
-cross build --target x86_64-unknown-linux-musl --release
+cross build --release --target=x86_64-unknown-linux-musl
 ```
 
 私钥生成
