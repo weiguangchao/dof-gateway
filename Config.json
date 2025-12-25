@@ -3,8 +3,8 @@
   "mysql": {
     "host": "127.0.0.1",
     "port": 3306,
-    "user": "root",
-    "password": ""
+    "user": "game",
+    "password": "uu5!^%jg"
   },
   "aes_key": "0e1a0dfd7c7d406cc3db4ca41017c46172cb94378962904a5039339c3fe5aade"
 }
