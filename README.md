@@ -2,13 +2,19 @@
 
 ## 编译
 
-1.安装 cross
+1.安装 rust
+
+```bash
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
+2.安装 cross
 
 ```bash
 cargo install cross --git https://github.com/cross-rs/cross
 ```
 
-2.编译
+3.编译
 
 ```bash
 cross build --release --target=x86_64-unknown-linux-musl
