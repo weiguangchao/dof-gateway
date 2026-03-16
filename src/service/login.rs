@@ -286,7 +286,7 @@ impl LoginService {
 
         // 插入账号
         conn.exec_drop(
-            "INSERT INTO d_taiwan.accounts (UID, accountname, password, VIP) VALUES (?, ?, ?, 0)",
+            "INSERT INTO d_taiwan.accounts (UID, accountname, password) VALUES (?, ?, ?)",
             (uid, username, password_hash),
         )
         .map_err(|e| {
