@@ -8,13 +8,18 @@
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 ```
 
-2.安装 cross
+2.添加 rust 交叉编译你工具链
+```bash
+ rustup target add x86_64-unknown-linux-musl
+```
+
+3.安装 cross
 
 ```bash
 cargo install cross --git https://github.com/cross-rs/cross
 ```
 
-3.编译
+4.编译
 
 ```bash
 cross build --release --target=x86_64-unknown-linux-musl
