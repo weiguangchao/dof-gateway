@@ -1,5 +1,4 @@
-use crate::service::services::CONFIG_SERVICE;
-use crate::service::services::MYSQL_SERVICE;
+use crate::service::traits::{ConfigServiceTrait, LoginServiceTrait, MysqlServiceTrait};
 use crate::util::aes::AesUtils;
 use crate::util::error::IError;
 use hex;
@@ -7,25 +6,18 @@ use log::{debug, info, warn};
 use mysql::PooledConn;
 use mysql::params;
 use mysql::prelude::Queryable;
-use once_cell::sync::Lazy;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
-
-static AES_KEY: Lazy<[u8; 32]> = Lazy::new(|| {
-    let aes_key = CONFIG_SERVICE.get_config().get_aes_key();
-    let aes_key_bytes = hex::decode(aes_key).unwrap().try_into().unwrap();
-    aes_key_bytes
-});
-
-static AES_KEY_HEX: Lazy<String> = Lazy::new(|| {
-    let aes_key = CONFIG_SERVICE.get_config().get_aes_key();
-    aes_key.to_string()
-});
 
 const UID_START: i32 = 18000000;
 
-pub struct LoginService {}
+pub struct LoginService {
+    mysql: Arc<dyn MysqlServiceTrait>,
+    aes_key: [u8; 32],
+    aes_key_hex: String,
+}
 
 pub struct LoginResult {
     pub uid: i32,
@@ -33,11 +25,22 @@ pub struct LoginResult {
 }
 
 impl LoginService {
-    pub fn new() -> Self {
-        Self {}
+    pub fn new(
+        mysql: Arc<dyn MysqlServiceTrait>,
+        config: Arc<dyn ConfigServiceTrait>,
+    ) -> Self {
+        let aes_key_hex = config.get_aes_key().to_string();
+        let aes_key = hex::decode(&aes_key_hex).unwrap().try_into().unwrap();
+        Self {
+            mysql,
+            aes_key,
+            aes_key_hex,
+        }
     }
+}
 
-    pub fn check_auth_params(&self, params: &HashMap<&str, String>) -> Result<(), IError> {
+impl LoginServiceTrait for LoginService {
+    fn check_auth_params(&self, params: &HashMap<&str, String>) -> Result<(), IError> {
         // 获取当前时间戳
         let current_timestamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -81,7 +84,7 @@ impl LoginService {
         let timestamp_str = timestamp.to_string();
         data.push_str(&timestamp_str);
         data.push_str(nonce);
-        data.push_str(&AES_KEY_HEX);
+        data.push_str(&self.aes_key_hex);
 
         let compute_hash = md5::compute(data.as_bytes());
         let hash_bytes = hex::decode(hash).unwrap();
@@ -92,10 +95,10 @@ impl LoginService {
         Ok(())
     }
 
-    pub fn register(&self, username: &str, password: &str) -> Result<String, IError> {
+    fn register(&self, username: &str, password: &str) -> Result<String, IError> {
         info!("开始注册用户: {} 密码: {}", username, password);
 
-        let mut conn = MYSQL_SERVICE.get_conn();
+        let mut conn = self.mysql.get_conn();
 
         // 检查用户名是否存在
         if self.is_user_exists(&mut conn, username)? {
@@ -118,7 +121,7 @@ impl LoginService {
         Ok(username.to_string())
     }
 
-    pub fn login(&self, username: &str, password: &str) -> Result<LoginResult, IError> {
+    fn login(&self, username: &str, password: &str) -> Result<LoginResult, IError> {
         info!("登录用户: {} 密码: {}", username, password);
 
         // 将password进行md5
@@ -126,7 +129,7 @@ impl LoginService {
         // 将password_digest转换为字符串
         let password_hash = format!("{:x}", password_digest);
 
-        let mut conn = MYSQL_SERVICE.get_conn();
+        let mut conn = self.mysql.get_conn();
         let uid = self.check_username_password(&mut conn, username, &password_hash)?;
 
         info!("用户登录成功: {}", username);
@@ -136,7 +139,7 @@ impl LoginService {
         })
     }
 
-    pub fn generate_login_params(
+    fn generate_login_params(
         &self,
         login_key: &str,
     ) -> Result<(String, String, String), IError> {
@@ -154,7 +157,7 @@ impl LoginService {
         // 将rand_key和rand_iv拼接到一起
         let combined_key = [&rand_key[..], &rand_iv[..]].concat();
         let aes_iv = AesUtils::generate_iv();
-        let encrypt_combined_key = AesUtils::encrypt(&combined_key, &AES_KEY, &aes_iv);
+        let encrypt_combined_key = AesUtils::encrypt(&combined_key, &self.aes_key, &aes_iv);
         if let Err(e) = encrypt_combined_key {
             log::warn!("加密rand_key rand_iv失败: {}", e);
             return Err(IError::new("登录失败".to_string()));
@@ -166,7 +169,9 @@ impl LoginService {
             hex::encode(aes_iv),
         ))
     }
+}
 
+impl LoginService {
     // --- private methods below ---
     fn init_user_data(
         &self,

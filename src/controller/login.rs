@@ -1,12 +1,13 @@
-use crate::service::services::DOF_SERVICE;
-use crate::service::services::LOGIN_SERVICE;
+use crate::service::services::{DofServiceTrait, LoginServiceTrait};
 use crate::util::response::Response;
 use log::info;
 use rocket::post;
 use rocket::serde::Deserialize;
 use rocket::serde::json::Json;
+use rocket::State;
 use serde_json::json;
 use std::collections::HashMap;
+use std::sync::Arc;
 use validator::Validate;
 
 #[derive(Deserialize, Validate, Debug)]
@@ -31,7 +32,10 @@ pub struct UserLogin {
 }
 
 #[post("/register", data = "<request>", format = "json")]
-pub fn register(request: Json<UserLogin>) -> Json<Response> {
+pub fn register(
+    request: Json<UserLogin>,
+    login_service: &State<Arc<dyn LoginServiceTrait>>,
+) -> Json<Response> {
     let request_result = request.validate();
     if let Err(e) = request_result {
         return Response::error(e.to_string());
@@ -44,11 +48,11 @@ pub fn register(request: Json<UserLogin>) -> Json<Response> {
     params.insert("nonce", request.nonce.clone());
     params.insert("hash", request.hash.clone());
 
-    if let Err(e) = LOGIN_SERVICE.check_auth_params(&params) {
+    if let Err(e) = login_service.check_auth_params(&params) {
         return Response::error(e.message);
     }
 
-    let result = LOGIN_SERVICE.register(&request.username, &request.password);
+    let result = login_service.register(&request.username, &request.password);
     if let Err(e) = result {
         return Response::error(e.message);
     }
@@ -58,7 +62,11 @@ pub fn register(request: Json<UserLogin>) -> Json<Response> {
 }
 
 #[post("/login", data = "<request>", format = "json")]
-pub fn login(request: Json<UserLogin>) -> Json<Response> {
+pub fn login(
+    request: Json<UserLogin>,
+    login_service: &State<Arc<dyn LoginServiceTrait>>,
+    dof_service: &State<Arc<dyn DofServiceTrait>>,
+) -> Json<Response> {
     let request_result = request.validate();
     if let Err(e) = request_result {
         return Response::error(e.to_string());
@@ -71,24 +79,24 @@ pub fn login(request: Json<UserLogin>) -> Json<Response> {
     params.insert("nonce", request.nonce.clone());
     params.insert("hash", request.hash.clone());
 
-    if let Err(e) = LOGIN_SERVICE.check_auth_params(&params) {
+    if let Err(e) = login_service.check_auth_params(&params) {
         return Response::error(e.message);
     }
 
-    let result = LOGIN_SERVICE.login(&request.username, &request.password);
+    let result = login_service.login(&request.username, &request.password);
     if let Err(e) = result {
         return Response::error(e.message);
     }
 
     let login_result = result.unwrap();
-    let login_key_result = DOF_SERVICE.generate_login_key(login_result.uid);
+    let login_key_result = dof_service.generate_login_key(login_result.uid);
     if let Err(e) = login_key_result {
         return Response::error(e.message);
     }
 
     // 调用服务层统一生成加密参数
     let (login_key, combined_key, iv) =
-        match LOGIN_SERVICE.generate_login_params(&login_key_result.unwrap()) {
+        match login_service.generate_login_params(&login_key_result.unwrap()) {
             Ok(res) => res,
             Err(e) => return Response::error(e.message),
         };

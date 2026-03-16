@@ -1,10 +1,13 @@
-use crate::service::config::ConfigService;
-use crate::service::dof::DofService;
-use crate::service::login::LoginService;
-use crate::service::mysql::MysqlService;
-use once_cell::sync::Lazy;
+// Service traits and types are exported from this module
+// Use Rocket State for dependency injection instead of global statics
 
-pub static CONFIG_SERVICE: Lazy<ConfigService> = Lazy::new(|| ConfigService::new());
-pub static MYSQL_SERVICE: Lazy<MysqlService> = Lazy::new(|| MysqlService::new());
-pub static LOGIN_SERVICE: Lazy<LoginService> = Lazy::new(|| LoginService::new());
-pub static DOF_SERVICE: Lazy<DofService> = Lazy::new(|| DofService::new());
+// Re-export all traits
+pub use crate::service::traits::{
+    ConfigServiceTrait, DofServiceTrait, LoginServiceTrait, MysqlServiceTrait,
+};
+
+// Re-export all service implementations
+pub use crate::service::config::ConfigService;
+pub use crate::service::dof::DofService;
+pub use crate::service::login::LoginService;
+pub use crate::service::mysql::MysqlService;

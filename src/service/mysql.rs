@@ -1,23 +1,22 @@
-use crate::service::services::CONFIG_SERVICE;
+use crate::service::traits::{ConfigServiceTrait, MysqlServiceTrait};
 use log::{debug, error};
 use mysql::{OptsBuilder, Pool, PooledConn};
 use std::process;
+use std::sync::Arc;
 
 pub struct MysqlService {
     pool: Pool,
 }
 
 impl MysqlService {
-    pub fn new() -> Self {
-        let mysql_config = CONFIG_SERVICE.get_config().get_mysql();
-
+    pub fn new(config: Arc<dyn ConfigServiceTrait>) -> Self {
         // 初始化连接池
         let opts = OptsBuilder::new()
-            .ip_or_hostname(Some(mysql_config.get_host().to_string()))
-            .user(Some(mysql_config.get_user().to_string()))
-            .pass(Some(mysql_config.get_password().to_string()))
+            .ip_or_hostname(Some(config.get_mysql_host().to_string()))
+            .user(Some(config.get_mysql_user().to_string()))
+            .pass(Some(config.get_mysql_password().to_string()))
             .db_name(Some("d_taiwan")) // 默认数据库
-            .tcp_port(mysql_config.get_port());
+            .tcp_port(config.get_mysql_port());
 
         let pool = Pool::new(opts).unwrap_or_else(|e| {
             error!("Failed to create MySQL connection pool: {}", e);
@@ -25,8 +24,10 @@ impl MysqlService {
         });
         Self { pool }
     }
+}
 
-    pub fn get_conn(&self) -> PooledConn {
+impl MysqlServiceTrait for MysqlService {
+    fn get_conn(&self) -> PooledConn {
         debug!("获取MySQL连接");
         self.pool.get_conn().unwrap_or_else(|e| {
             error!("Failed to get MySQL connection: {}", e);

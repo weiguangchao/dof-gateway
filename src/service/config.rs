@@ -1,3 +1,4 @@
+use crate::service::traits::ConfigServiceTrait;
 use crate::util::aes::AesUtils;
 use log::{error, info};
 use openssl::pkey::Private;
@@ -129,6 +130,36 @@ impl ConfigService {
 
     pub fn get_config(&self) -> &Config {
         self.config.as_ref().unwrap()
+    }
+}
+
+impl ConfigServiceTrait for ConfigService {
+    fn get_port(&self) -> u16 {
+        self.get_config().port
+    }
+
+    fn get_mysql_host(&self) -> &str {
+        &self.get_config().mysql.host
+    }
+
+    fn get_mysql_port(&self) -> u16 {
+        self.get_config().mysql.port
+    }
+
+    fn get_mysql_user(&self) -> &str {
+        &self.get_config().mysql.user
+    }
+
+    fn get_mysql_password(&self) -> &str {
+        &self.get_config().mysql.password
+    }
+
+    fn get_aes_key(&self) -> &str {
+        &self.get_config().aes_key
+    }
+
+    fn get_rsa_private(&self) -> Option<&Rsa<Private>> {
+        self.get_config().rsa_private.as_ref()
     }
 }
 
