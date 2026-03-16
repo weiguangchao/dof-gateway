@@ -15,10 +15,10 @@ impl Response {
     }
 
     pub fn success(data: Value) -> Json<Self> {
-        Json(Self::new(200, "success".to_string(), Some(data)))
+        Json(Self::new(0, "success".to_string(), Some(data)))
     }
 
     pub fn error(msg: String) -> Json<Self> {
-        Json(Self::new(500, msg, None))
+        Json(Self::new(-1, msg, None))
     }
 }
