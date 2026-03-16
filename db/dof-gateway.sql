@@ -9,8 +9,6 @@ CREATE TABLE IF NOT EXISTS accounts (
     password VARCHAR(64) NOT NULL COMMENT '密码(MD5)',
     VIP INT DEFAULT 0 COMMENT 'VIP等级',
     PRIMARY KEY (UID),
-    UNIQUE KEY uk_accountname (accountname),
-    KEY idx_uid (UID)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户账号表';
 
 
