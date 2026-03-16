@@ -8,7 +8,7 @@
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 ```
 
-2.添加 rust 交叉编译你工具链
+2.添加 rust 交叉编译工具链
 ```bash
  rustup target add x86_64-unknown-linux-musl
 ```
