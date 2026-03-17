@@ -1,5 +1,14 @@
 # DOF Gateway
 
+## 版本
+
+rust
+
+```bash
+rustc --version
+rustc 1.94.0 (4a4ef493e 2026-03-02)
+```
+
 ## 编译
 
 1.安装 rust
@@ -9,6 +18,7 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 ```
 
 2.添加 rust 交叉编译工具链
+
 ```bash
  rustup target add x86_64-unknown-linux-musl
 ```
