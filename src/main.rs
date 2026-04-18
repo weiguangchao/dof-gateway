@@ -3,6 +3,7 @@ mod service;
 mod util;
 
 use controller::login::{login, register};
+use controller::health::ping;
 use env_logger;
 use env_logger::Env;
 use rocket::Config;
@@ -47,7 +48,7 @@ async fn main() -> Result<(), rocket::Error> {
         .manage(mysql_service)
         .manage(login_service)
         .manage(dof_service)
-        .mount("/", routes![register, login])
+        .mount("/", routes![register, login, ping])
         .launch()
         .await?;
     Ok(())
