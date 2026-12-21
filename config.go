@@ -1,6 +1,4 @@
-// Package gateway implements dof-gateway, the HTTP login and account
-// registration gateway for DNF 1031.
-package gateway
+package main
 
 import (
 	"crypto/rsa"

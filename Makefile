@@ -16,12 +16,12 @@ test:
 	$(GO) test -race ./...
 
 build:
-	$(GO) build -o bin/Gateway ./cmd/gateway
+	$(GO) build -o bin/Gateway .
 
 # Static linux/amd64 binary (no glibc or OpenSSL runtime dependencies).
 build-linux:
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags='-s -w' \
-		-o $(DIST)/Gateway ./cmd/gateway
+		-o $(DIST)/Gateway .
 
 clean:
 	rm -rf bin dist Gateway
