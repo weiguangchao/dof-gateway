@@ -69,7 +69,7 @@ diff <(openssl rsa -in privatekey.pem -pubout 2>/dev/null) publickey.pem
 
 两份密钥匹配时命令无输出，退出码为 `0`。
 
-3. 将新生成的 `/opt/dof-gateway/publickey.pem` 复制到 DNF 服务端读取公钥的目录，确保服务端与网关使用同一套密钥对。
+3. 将新生成的 `/opt/dof-gateway/publickey.pem` 复制到 DNF 服务端读取公钥的目录 (`/home/neople/game`)，确保服务端与网关使用同一套密钥对。
 
 ## 配置 `Config.json`
 
