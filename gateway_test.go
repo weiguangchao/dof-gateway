@@ -1,4 +1,4 @@
-package gateway_test
+package main
 
 import (
 	"bytes"
@@ -23,8 +23,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/weiguangchao/dof-gateway/internal/gateway"
 )
 
 const (
@@ -214,7 +212,7 @@ func mustGenerateTestKey(t *testing.T) (*rsa.PrivateKey, []byte, []byte, []byte)
 	return priv, pkcs8PEM, pkcs1PEM, pubPEM
 }
 
-func makeTestConfig(t *testing.T, priv *rsa.PrivateKey) *gateway.Config {
+func makeTestConfig(t *testing.T, priv *rsa.PrivateKey) *Config {
 	t.Helper()
 
 	keyBytes, err := hex.DecodeString(testAESKeyHex)
@@ -224,7 +222,7 @@ func makeTestConfig(t *testing.T, priv *rsa.PrivateKey) *gateway.Config {
 	var keyArr [32]byte
 	copy(keyArr[:], keyBytes)
 
-	return &gateway.Config{
+	return &Config{
 		Port:       8000,
 		AESKeyHex:  testAESKeyHex,
 		AESKey:     keyArr,
@@ -232,11 +230,11 @@ func makeTestConfig(t *testing.T, priv *rsa.PrivateKey) *gateway.Config {
 	}
 }
 
-func signRequest(username, password string, ts int64, nonce string) gateway.UserLoginRequest {
+func signRequest(username, password string, ts int64, nonce string) UserLoginRequest {
 	// Sorted keys: "password" < "username".
 	msg := password + username + strconv.FormatInt(ts, 10) + nonce + testAESKeyHex
 	sum := md5.Sum([]byte(msg))
-	return gateway.UserLoginRequest{
+	return UserLoginRequest{
 		Username:  username,
 		Password:  password,
 		Timestamp: ts,
@@ -252,7 +250,7 @@ func recoverLoginUID(t *testing.T, loginData map[string]any, pubPEM []byte) uint
 	encCombinedKey, _ := loginData["combined_key"].(string)
 	ivHex, _ := loginData["iv"].(string)
 
-	combinedHex, err := gateway.DecryptAES256CBCHex(encCombinedKey, testAESKeyHex, ivHex)
+	combinedHex, err := DecryptAES256CBCHex(encCombinedKey, testAESKeyHex, ivHex)
 	if err != nil {
 		t.Fatalf("decrypt combined_key: %v", err)
 	}
@@ -265,7 +263,7 @@ func recoverLoginUID(t *testing.T, loginData map[string]any, pubPEM []byte) uint
 	if err != nil {
 		t.Fatalf("decode login_key hex: %v", err)
 	}
-	loginTokenBytes, err := gateway.DecryptAES256CBC(encLoginBytes, combinedBytes[:32], combinedBytes[32:])
+	loginTokenBytes, err := DecryptAES256CBC(encLoginBytes, combinedBytes[:32], combinedBytes[32:])
 	if err != nil {
 		t.Fatalf("decrypt login_key: %v", err)
 	}
@@ -288,10 +286,10 @@ func doJSONPost(t *testing.T, h http.Handler, path string, body any) *httptest.R
 	return rec
 }
 
-func decodeEnvelope(t *testing.T, body []byte) gateway.Response {
+func decodeEnvelope(t *testing.T, body []byte) Response {
 	t.Helper()
 
-	var resp gateway.Response
+	var resp Response
 	if err := json.Unmarshal(body, &resp); err != nil {
 		t.Fatalf("unmarshal response %q: %v", string(body), err)
 	}
@@ -303,11 +301,11 @@ func TestAES256CBCRoundTrip(t *testing.T) {
 
 	const dataHex = "48656c6c6f2c20576f726c6421"
 
-	enc, err := gateway.EncryptAES256CBCHex(dataHex, testAESKeyHex, testAESIVHex)
+	enc, err := EncryptAES256CBCHex(dataHex, testAESKeyHex, testAESIVHex)
 	if err != nil {
 		t.Fatalf("EncryptAES256CBCHex: %v", err)
 	}
-	dec, err := gateway.DecryptAES256CBCHex(enc, testAESKeyHex, testAESIVHex)
+	dec, err := DecryptAES256CBCHex(enc, testAESKeyHex, testAESIVHex)
 	if err != nil {
 		t.Fatalf("DecryptAES256CBCHex: %v", err)
 	}
@@ -315,16 +313,16 @@ func TestAES256CBCRoundTrip(t *testing.T) {
 		t.Fatalf("decrypted = %q, want %q", dec, dataHex)
 	}
 
-	if testErr := gateway.TestAESKeyIV(testAESKeyHex, testAESIVHex); testErr != nil {
+	if testErr := TestAESKeyIV(testAESKeyHex, testAESIVHex); testErr != nil {
 		t.Fatalf("TestAESKeyIV: %v", testErr)
 	}
 
 	// Verify invalid padding is rejected.
 	keyBytes, _ := hex.DecodeString(testAESKeyHex)
 	ivBytes, _ := hex.DecodeString(testAESIVHex)
-	if _, decErr := gateway.DecryptAES256CBC([]byte("short"), keyBytes, ivBytes); !errors.Is(
+	if _, decErr := DecryptAES256CBC([]byte("short"), keyBytes, ivBytes); !errors.Is(
 		decErr,
-		gateway.ErrInvalidCiphertext,
+		ErrInvalidCiphertext,
 	) {
 		t.Fatalf("short ciphertext err = %v, want ErrInvalidCiphertext", decErr)
 	}
@@ -358,7 +356,7 @@ func TestLoadConfigPKCS8AndPKCS1(t *testing.T) {
 				t.Fatalf("write privatekey.pem: %v", err)
 			}
 
-			cfg, err := gateway.LoadConfig(dir)
+			cfg, err := LoadConfig(dir)
 			if err != nil {
 				t.Fatalf("LoadConfig: %v", err)
 			}
@@ -372,19 +370,18 @@ func TestLoadConfigPKCS8AndPKCS1(t *testing.T) {
 func TestLoadRepoConfigAndKeys(t *testing.T) {
 	t.Parallel()
 
-	repoRoot := filepath.Join("..", "..")
-	cfg, err := gateway.LoadConfig(repoRoot)
+	cfg, err := LoadConfig(".")
 	if err != nil {
-		t.Fatalf("LoadConfig(repoRoot): %v", err)
+		t.Fatalf("LoadConfig(.): %v", err)
 	}
 
-	pubPEM, err := os.ReadFile(filepath.Join(repoRoot, "publickey.pem"))
+	pubPEM, err := os.ReadFile("publickey.pem")
 	if err != nil {
 		t.Fatalf("read publickey.pem: %v", err)
 	}
 
 	const uid int32 = 18000001
-	token, err := gateway.GenerateLoginKey(cfg.RSAPrivate, uid)
+	token, err := GenerateLoginKey(cfg.RSAPrivate, uid)
 	if err != nil {
 		t.Fatalf("GenerateLoginKey: %v", err)
 	}
@@ -399,7 +396,7 @@ func TestLoadConfigErrors(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	if _, err := gateway.LoadConfig(dir); err == nil {
+	if _, err := LoadConfig(dir); err == nil {
 		t.Fatal("expected error for missing Config.json")
 	}
 
@@ -407,7 +404,7 @@ func TestLoadConfigErrors(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "Config.json"), []byte(badAES), 0o600); err != nil {
 		t.Fatalf("write Config.json: %v", err)
 	}
-	if _, err := gateway.LoadConfig(dir); !errors.Is(err, gateway.ErrInvalidAESKey) {
+	if _, err := LoadConfig(dir); !errors.Is(err, ErrInvalidAESKey) {
 		t.Fatalf("bad aes_key err = %v, want ErrInvalidAESKey", err)
 	}
 }
@@ -418,7 +415,7 @@ func TestGenerateLoginKeyVerifiedByPublicKey(t *testing.T) {
 	priv, _, _, pubPEM := mustGenerateTestKey(t)
 
 	const uid int32 = 18000042
-	tokenCRT, err := gateway.GenerateLoginKey(priv, uid)
+	tokenCRT, err := GenerateLoginKey(priv, uid)
 	if err != nil {
 		t.Fatalf("GenerateLoginKey (CRT): %v", err)
 	}
@@ -428,7 +425,7 @@ func TestGenerateLoginKeyVerifiedByPublicKey(t *testing.T) {
 		PublicKey: priv.PublicKey,
 		D:         priv.D,
 	}
-	tokenPlain, err := gateway.GenerateLoginKey(privNoCRT, uid)
+	tokenPlain, err := GenerateLoginKey(privNoCRT, uid)
 	if err != nil {
 		t.Fatalf("GenerateLoginKey (plain): %v", err)
 	}
@@ -450,7 +447,7 @@ func TestPingEndpoint(t *testing.T) {
 	t.Parallel()
 
 	priv, _, _, _ := mustGenerateTestKey(t)
-	srv := gateway.NewServer(makeTestConfig(t, priv), newMemStore(), nil)
+	srv := NewServer(makeTestConfig(t, priv), newMemStore(), nil)
 
 	req := httptest.NewRequest(http.MethodGet, "/ping", nil)
 	rec := httptest.NewRecorder()
@@ -470,7 +467,7 @@ func TestRegisterAndLoginFlow(t *testing.T) {
 	priv, _, _, pubPEM := mustGenerateTestKey(t)
 	cfg := makeTestConfig(t, priv)
 	store := newMemStore()
-	srv := gateway.NewServer(cfg, store, nil)
+	srv := NewServer(cfg, store, nil)
 
 	fixedNow := time.Unix(1750000000, 0)
 	srv.SetClock(func() time.Time { return fixedNow })
@@ -537,7 +534,7 @@ func TestValidationAuthAndHTTPErrors(t *testing.T) {
 	t.Parallel()
 
 	priv, _, _, _ := mustGenerateTestKey(t)
-	srv := gateway.NewServer(makeTestConfig(t, priv), newMemStore(), nil)
+	srv := NewServer(makeTestConfig(t, priv), newMemStore(), nil)
 	fixedNow := time.Unix(1750000000, 0)
 	srv.SetClock(func() time.Time { return fixedNow })
 	h := srv.Handler()
@@ -640,7 +637,7 @@ func TestStoreErrorMapping(t *testing.T) {
 
 			store := newMemStore()
 			tc.setup(store)
-			srv := gateway.NewServer(makeTestConfig(t, priv), store, nil)
+			srv := NewServer(makeTestConfig(t, priv), store, nil)
 			srv.SetClock(func() time.Time { return fixedNow })
 
 			rec := doJSONPost(t, srv.Handler(), tc.path, req)

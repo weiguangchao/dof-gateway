@@ -12,8 +12,6 @@ import (
 	"os/signal"
 	"syscall"
 	_ "time/tzdata" // Log timestamps follow TZ even without host zoneinfo.
-
-	"github.com/weiguangchao/dof-gateway/internal/gateway"
 )
 
 func main() {
@@ -24,7 +22,7 @@ func run() int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	if err := gateway.Run(ctx, ".", os.Stdout); err != nil {
+	if err := Run(ctx, ".", os.Stdout); err != nil {
 		return 1
 	}
 

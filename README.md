@@ -17,7 +17,7 @@ go version
 ```bash
 make build
 # 或直接编译到当前目录
-go build -o Gateway ./cmd/gateway
+go build -o Gateway .
 ```
 
 2. 交叉编译静态 `linux/amd64` 二进制（无 glibc / OpenSSL 运行时依赖）
