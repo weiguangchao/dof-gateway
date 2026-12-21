@@ -1,48 +1,66 @@
 # DOF Gateway
 
+DNF 1031 登录与账号注册 HTTP 网关（Go 实现）。
+
 ## 版本
 
-rust
+Go 1.27+
 
 ```bash
-rustc --version
-rustc 1.94.0 (4a4ef493e 2026-03-02)
+go version
 ```
 
 ## 编译
 
-1.安装 rust
+1. 本地编译
 
 ```bash
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+make build
+# 或直接编译到当前目录
+go build -o Gateway ./cmd/gateway
 ```
 
-2.添加 rust 交叉编译工具链
+2. 交叉编译静态 `linux/amd64` 二进制（无 glibc / OpenSSL 运行时依赖）
 
 ```bash
- rustup target add x86_64-unknown-linux-musl
+make build-linux
+# 产物位于 dist/linux_amd64/Gateway
 ```
 
-3.安装 cross
+## 测试与检查
 
 ```bash
-cargo install cross --git https://github.com/cross-rs/cross
+make test
+make lint
 ```
 
-4.编译
+## 运行
+
+在包含 `Config.json` 和 `privatekey.pem` 的目录下运行：
 
 ```bash
-cross build --release --target=x86_64-unknown-linux-musl
+./Gateway
+# 或使用脚本启停
+./GateRestart
+./GateStop
 ```
 
-私钥生成
+## 接口
+
+- `GET /ping`：健康检查，返回 `pang`
+- `POST /register`：注册账号
+- `POST /login`：登录并生成加密后的登录 Token
+
+## RSA 密钥生成
+
+私钥生成：
 
 ```bash
-openssl genrsa -out rsa_2048_priv.pem 2048
+openssl genrsa -out privatekey.pem 2048
 ```
 
-公钥生成
+公钥生成：
 
 ```bash
-openssl rsa -pubout -in rsa_2048_priv.pem -out publickey.pem
+openssl rsa -pubout -in privatekey.pem -out publickey.pem
 ```

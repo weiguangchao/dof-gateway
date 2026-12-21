@@ -1,4 +1,5 @@
 .DS_Store
-/target
-
-Cargo.lock
+/bin
+/dist
+/Gateway
+gateway.log
