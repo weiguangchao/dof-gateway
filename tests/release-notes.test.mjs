@@ -12,6 +12,7 @@ import {
   releaseEntries,
   releaseHeader,
   summarize,
+  summarizeEntries,
 } from "../scripts/release-notes.mjs";
 
 const pullRequest = (title, login = "dev", extra = {}) => ({
@@ -28,6 +29,18 @@ const chatResponse = (content, finishReason = "stop", usage = null) => ({
   choices: [{ finish_reason: finishReason, message: { content } }],
   ...(usage ? { usage } : {}),
 });
+
+const highlightReply = (commits) =>
+  Response.json(
+    chatResponse(
+      JSON.stringify({
+        highlights: [{ label: "A", detail: "B.", commits }],
+      })
+    )
+  );
+
+const emptyReply = () =>
+  Promise.resolve(Response.json(chatResponse('{"highlights":[]}')));
 
 describe("release notes", () => {
   it("names merge commits and squash commits by their pull request title", () => {
@@ -279,6 +292,76 @@ describe("release notes", () => {
       ),
       /401 Unauthorized: invalid key/
     );
+  });
+
+  it("retries failed or unusable summaries and throws once attempts run out", async () => {
+    const entries = [{ sha: "a", subject: "feat: a", authorName: "dev" }];
+    const config = {
+      baseUrl: "https://api.example.com/v1",
+      apiKey: "k",
+      model: "m",
+    };
+    const replies = [
+      new Response("busy", { status: 503 }),
+      highlightReply(["[1]"]),
+      highlightReply([1]),
+    ];
+    const recovering = () => Promise.resolve(replies.shift());
+    const summary = await summarizeEntries(entries, config, recovering, 0);
+    assert.equal(summary, "- **A.** B.");
+    assert.equal(replies.length, 0);
+
+    let calls = 0;
+    const failing = () => {
+      calls += 1;
+      return Promise.resolve(highlightReply([99]));
+    };
+    await assert.rejects(
+      summarizeEntries(entries, config, failing, 0),
+      /unusable highlights/
+    );
+    assert.equal(calls, 3);
+  });
+
+  it("accepts an empty selection for later releases but not the first", async () => {
+    const entries = [{ sha: "a", subject: "feat: a", authorName: "dev" }];
+    const config = {
+      baseUrl: "https://api.example.com/v1",
+      apiKey: "k",
+      model: "m",
+    };
+    const later = await summarizeEntries(entries, config, emptyReply, 0);
+    assert.equal(later, "");
+    await assert.rejects(
+      summarizeEntries(
+        entries,
+        { ...config, firstRelease: true },
+        emptyReply,
+        0
+      ),
+      /unusable highlights/
+    );
+  });
+
+  it("tells the model when there is no earlier version", async () => {
+    const prompts = [];
+    const fetchMock = (_url, init) => {
+      prompts.push(init.body);
+      return Promise.resolve(Response.json(chatResponse('{"highlights":[]}')));
+    };
+    const config = {
+      baseUrl: "https://api.example.com/v1",
+      apiKey: "k",
+      model: "m",
+    };
+    await summarize(
+      "[1] feat: a",
+      { ...config, firstRelease: true },
+      fetchMock
+    );
+    await summarize("[1] feat: a", config, fetchMock);
+    assert.match(prompts[0], /This is the first release/);
+    assert.doesNotMatch(prompts[1], /This is the first release/);
   });
 
   it("formats highlights and counts uncovered fixes and performance work", () => {

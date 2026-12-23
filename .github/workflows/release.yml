@@ -33,7 +33,7 @@ jobs:
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
-          go-version-file-latest-patch: true
+          check-latest: true
       - uses: actions/setup-node@v7.0.0
         with:
           node-version: "24"
@@ -59,6 +59,7 @@ jobs:
           tar -czf "$ARCHIVE" -C "$stage" Gateway GateRestart GateStop Config.json privatekey.pem publickey.pem
           rm -rf "$stage"
       - name: Write release notes
+        id: notes
         continue-on-error: true
         timeout-minutes: 5
         env:
@@ -68,17 +69,20 @@ jobs:
           OPENAI_MODEL: ${{ secrets.OPENAI_MODEL }}
         run: |
           previous="$(git describe --tags --abbrev=0 --match 'v*.*.*' "$GITHUB_SHA^" 2>/dev/null || true)"
-          if [ -n "$previous" ]; then
-            node scripts/release-notes.mjs \
-              --repository "$GITHUB_REPOSITORY" \
-              --tag "$VERSION" \
-              --ref "$GITHUB_SHA" \
-              --previous-tag "$previous" \
-              --output release-notes.md
-          fi
-          if [ -f release-notes.md ]; then
-            cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
-          fi
+          node scripts/release-notes.mjs \
+            --repository "$GITHUB_REPOSITORY" \
+            --tag "$VERSION" \
+            --ref "$GITHUB_SHA" \
+            ${previous:+--previous-tag "$previous"} \
+            --output release-notes.md
+          cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Warn about missing highlights
+        if: ${{ steps.notes.outcome == 'failure' }}
+        run: |
+          message="Highlights failed, so $VERSION uses GitHub's generated notes. See the Write release notes step."
+          echo "::warning title=Release highlights missing::$message"
+          echo "> [!WARNING]
+          > $message" >> "$GITHUB_STEP_SUMMARY"
       - uses: softprops/action-gh-release@v3
         with:
           name: DOF Gateway ${{ env.VERSION }}
