@@ -136,8 +136,6 @@ func (s *MySQLStore) InitUserData(ctx context.Context, uid int32) error {
 		{"INSERT INTO d_taiwan.member_miles (m_id) VALUES (?)", []any{uid}},
 		{"INSERT INTO d_taiwan.member_white_account (m_id) VALUES (?)", []any{uid}},
 		{"INSERT INTO taiwan_login.member_login (m_id) VALUES (?)", []any{uid}},
-		{"INSERT INTO taiwan_billing.cash_cera (account, cera) VALUES (?, 0)", []any{uid}},
-		{"INSERT INTO taiwan_billing.cash_cera_point (account, cera_point) VALUES (?, 0)", []any{uid}},
 		{"DELETE FROM taiwan_login.member_play_info WHERE m_id = ?", []any{uid}},
 	}
 

@@ -9,8 +9,8 @@
 - 宿主机为 Linux `amd64` 架构。
 - 宿主机已安装 `curl`、`tar`、`openssl` 和 `bash`。
 - 宿主机可以访问 GitHub，或已通过其他机器下载最新 Release 归档包。
-- 宿主机可以访问 MySQL 实例，且实例中已存在 `d_taiwan`、`taiwan_login` 和 `taiwan_billing` 数据库。
-- MySQL 账号对 `d_taiwan`、`taiwan_login` 和 `taiwan_billing` 数据库具有读写权限。
+- 宿主机可以访问 MySQL 实例，且实例中已存在 `d_taiwan` 和 `taiwan_login` 数据库。
+- MySQL 账号对 `d_taiwan` 和 `taiwan_login` 数据库具有读写权限。
 - 宿主机默认监听端口 `8000` 未被其他进程占用。
 
 ## 从最新 Release 下载安装文件
