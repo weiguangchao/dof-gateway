@@ -48,8 +48,11 @@ make lint
 ## 接口
 
 - `GET /ping`：健康检查，返回 `pang`
+- `GET /server_groups`：大区列表，未配置大区时为空
 - `POST /register`：注册账号
 - `POST /login`：登录并生成加密后的登录 Token
+
+配置了多个大区时，注册和登录需带上整数字段 `server_group`，并按字段名顺序参与签名（`password`、`server_group`、`username`）。登录成功后，`server_ip` 为该大区的游戏服务器地址。配置方法见[多大区配置](docs/install.md#多大区配置)。
 
 ## RSA 密钥生成
 

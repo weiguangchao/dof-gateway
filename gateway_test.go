@@ -223,11 +223,16 @@ func makeTestConfig(t *testing.T, priv *rsa.PrivateKey) *Config {
 	copy(keyArr[:], keyBytes)
 
 	return &Config{
-		Port:       8000,
-		AESKeyHex:  testAESKeyHex,
-		AESKey:     keyArr,
-		RSAPrivate: priv,
+		Port:         8000,
+		AESKeyHex:    testAESKeyHex,
+		AESKey:       keyArr,
+		ServerGroups: []ServerGroupConfig{{RSAPrivate: priv}},
 	}
+}
+
+// newSingleGroupServer builds the server of a config without server_groups.
+func newSingleGroupServer(cfg *Config, store AccountStore) *Server {
+	return NewServer(cfg, []ServerGroup{{ServerGroupConfig: cfg.ServerGroups[0], Store: store}}, nil)
 }
 
 func signRequest(username, password string, ts int64, nonce string) UserLoginRequest {
@@ -360,7 +365,8 @@ func TestLoadConfigPKCS8AndPKCS1(t *testing.T) {
 			if err != nil {
 				t.Fatalf("LoadConfig: %v", err)
 			}
-			if cfg.Port != 8001 || cfg.MySQL.Host != "127.0.0.1" || cfg.RSAPrivate == nil {
+			if cfg.Port != 8001 || cfg.ServerGroups[0].MySQL.Host != "127.0.0.1" ||
+				cfg.ServerGroups[0].RSAPrivate == nil {
 				t.Fatalf("unexpected config: %+v", cfg)
 			}
 		})
@@ -381,7 +387,7 @@ func TestLoadRepoConfigAndKeys(t *testing.T) {
 	}
 
 	const uid int32 = 18000001
-	token, err := GenerateLoginKey(cfg.RSAPrivate, uid)
+	token, err := GenerateLoginKey(cfg.ServerGroups[0].RSAPrivate, uid)
 	if err != nil {
 		t.Fatalf("GenerateLoginKey: %v", err)
 	}
@@ -447,7 +453,7 @@ func TestPingEndpoint(t *testing.T) {
 	t.Parallel()
 
 	priv, _, _, _ := mustGenerateTestKey(t)
-	srv := NewServer(makeTestConfig(t, priv), newMemStore(), nil)
+	srv := newSingleGroupServer(makeTestConfig(t, priv), newMemStore())
 
 	req := httptest.NewRequest(http.MethodGet, "/ping", nil)
 	rec := httptest.NewRecorder()
@@ -467,7 +473,7 @@ func TestRegisterAndLoginFlow(t *testing.T) {
 	priv, _, _, pubPEM := mustGenerateTestKey(t)
 	cfg := makeTestConfig(t, priv)
 	store := newMemStore()
-	srv := NewServer(cfg, store, nil)
+	srv := newSingleGroupServer(cfg, store)
 
 	fixedNow := time.Unix(1750000000, 0)
 	srv.SetClock(func() time.Time { return fixedNow })
@@ -534,7 +540,7 @@ func TestValidationAuthAndHTTPErrors(t *testing.T) {
 	t.Parallel()
 
 	priv, _, _, _ := mustGenerateTestKey(t)
-	srv := NewServer(makeTestConfig(t, priv), newMemStore(), nil)
+	srv := newSingleGroupServer(makeTestConfig(t, priv), newMemStore())
 	fixedNow := time.Unix(1750000000, 0)
 	srv.SetClock(func() time.Time { return fixedNow })
 	h := srv.Handler()
@@ -637,7 +643,7 @@ func TestStoreErrorMapping(t *testing.T) {
 
 			store := newMemStore()
 			tc.setup(store)
-			srv := NewServer(makeTestConfig(t, priv), store, nil)
+			srv := newSingleGroupServer(makeTestConfig(t, priv), store)
 			srv.SetClock(func() time.Time { return fixedNow })
 
 			rec := doJSONPost(t, srv.Handler(), tc.path, req)
@@ -646,5 +652,173 @@ func TestStoreErrorMapping(t *testing.T) {
 				t.Fatalf("resp = %+v, want msg %q", resp, tc.wantMsg)
 			}
 		})
+	}
+}
+
+func signGroupRequest(password string, group int32, ts int64) UserLoginRequest {
+	const username, nonce = "player01", "abc123"
+	// Sorted keys: "password" < "server_group" < "username".
+	msg := password + strconv.Itoa(int(group)) + username + strconv.FormatInt(ts, 10) + nonce + testAESKeyHex
+	sum := md5.Sum([]byte(msg))
+	return UserLoginRequest{
+		Username:    username,
+		Password:    password,
+		Timestamp:   ts,
+		Nonce:       nonce,
+		Hash:        hex.EncodeToString(sum[:]),
+		ServerGroup: &group,
+	}
+}
+
+func TestServerGroupsAreIsolated(t *testing.T) {
+	t.Parallel()
+
+	cainKey, _, _, cainPub := mustGenerateTestKey(t)
+	sirocoKey, _, _, sirocoPub := mustGenerateTestKey(t)
+	cain, siroco := newMemStore(), newMemStore()
+	groups := []ServerGroup{
+		{ID: 1, Name: "卡恩", IP: "10.0.0.1", RSAPrivate: cainKey, Store: cain},
+		{ID: 3, Name: "希洛克", IP: "10.0.0.3", RSAPrivate: sirocoKey, Store: siroco},
+	}
+	srv := NewServer(makeTestConfig(t, cainKey), groups, nil)
+	now := time.Unix(1750000000, 0)
+	srv.SetClock(func() time.Time { return now })
+	h := srv.Handler()
+	post := func(path string, req UserLoginRequest) Response {
+		return decodeEnvelope(t, doJSONPost(t, h, path, req).Body.Bytes())
+	}
+
+	list := httptest.NewRecorder()
+	h.ServeHTTP(list, httptest.NewRequest(http.MethodGet, "/server_groups", nil))
+	const wantList = `{"code":0,"msg":"success","data":[{"id":1,"name":"卡恩"},{"id":3,"name":"希洛克"}]}`
+	if list.Body.String() != wantList {
+		t.Fatalf("server groups = %s, want %s", list.Body.String(), wantList)
+	}
+
+	// The same username is a separate account, with its own password, in each group.
+	if resp := post("/register", signGroupRequest("password1", 1, now.Unix())); resp.Code != 0 {
+		t.Fatalf("register in group 1 = %+v", resp)
+	}
+	if siroco.accounts["player01"] != nil {
+		t.Fatal("registering in group 1 created an account in group 3")
+	}
+	if resp := post("/login", signGroupRequest("password1", 3, now.Unix())); resp.Msg != msgInvalidAccount {
+		t.Fatalf("login in group 3 before registering = %+v", resp)
+	}
+	if resp := post("/register", signGroupRequest("password3", 3, now.Unix())); resp.Code != 0 {
+		t.Fatalf("register in group 3 = %+v", resp)
+	}
+
+	// Each token is signed with the key of its own group and comes with that group's address.
+	for _, tc := range []struct {
+		group    int32
+		password string
+		ip       string
+		pubPEM   []byte
+	}{
+		{1, "password1", "10.0.0.1", cainPub},
+		{3, "password3", "10.0.0.3", sirocoPub},
+	} {
+		resp := post("/login", signGroupRequest(tc.password, tc.group, now.Unix()))
+		data, ok := resp.Data.(map[string]any)
+		if !ok || data["server_ip"] != tc.ip {
+			t.Fatalf("login in group %d = %+v, want server_ip %s", tc.group, resp, tc.ip)
+		}
+		if uid := recoverLoginUID(t, data, tc.pubPEM); uid != 18000000 {
+			t.Fatalf("group %d UID = %d, want 18000000", tc.group, uid)
+		}
+	}
+
+	if resp := post(
+		"/login",
+		signRequest("player01", "password1", now.Unix(), "abc123"),
+	); resp.Msg != msgGroupRequired {
+		t.Fatalf("login without group = %+v", resp)
+	}
+	if resp := post("/login", signGroupRequest("password1", 2, now.Unix())); resp.Msg != msgGroupNotFound {
+		t.Fatalf("login in unknown group = %+v", resp)
+	}
+
+	// The group is covered by the signature.
+	tampered := signGroupRequest("password1", 1, now.Unix())
+	*tampered.ServerGroup = 3
+	if resp := post("/login", tampered); resp.Msg != msgAuthFailed {
+		t.Fatalf("tampered group = %+v", resp)
+	}
+}
+
+func TestSingleGroupWithoutServerGroups(t *testing.T) {
+	t.Parallel()
+
+	priv, _, _, _ := mustGenerateTestKey(t)
+	srv := newSingleGroupServer(makeTestConfig(t, priv), newMemStore())
+	now := time.Unix(1750000000, 0)
+	srv.SetClock(func() time.Time { return now })
+	h := srv.Handler()
+
+	list := httptest.NewRecorder()
+	h.ServeHTTP(list, httptest.NewRequest(http.MethodGet, "/server_groups", nil))
+	if !strings.Contains(list.Body.String(), `"data":[]`) {
+		t.Fatalf("server groups = %s, want an empty list", list.Body.String())
+	}
+
+	doJSONPost(t, h, "/register", signRequest("player01", "password1", now.Unix(), "abc123"))
+	rec := doJSONPost(t, h, "/login", signRequest("player01", "password1", now.Unix(), "abc123"))
+	if resp := decodeEnvelope(t, rec.Body.Bytes()); resp.Code != 0 || strings.Contains(rec.Body.String(), "server_ip") {
+		t.Fatalf("login = %s, want success without server_ip", rec.Body.String())
+	}
+
+	for _, id := range []int32{0, 3} {
+		rec = doJSONPost(t, h, "/login", signGroupRequest("password1", id, now.Unix()))
+		if resp := decodeEnvelope(t, rec.Body.Bytes()); resp.Msg != msgGroupNotFound {
+			t.Fatalf("login in group %d = %+v", id, resp)
+		}
+	}
+}
+
+func TestLoadConfigServerGroups(t *testing.T) {
+	t.Parallel()
+
+	_, keyA, _, _ := mustGenerateTestKey(t)
+	_, keyB, _, _ := mustGenerateTestKey(t)
+	dir := t.TempDir()
+	for name, content := range map[string][]byte{"a.pem": keyA, "b.pem": keyB} {
+		if err := os.WriteFile(filepath.Join(dir, name), content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entry := func(id int, name, ip, host, key string) string {
+		return `{"id":` + strconv.Itoa(id) + `,"name":"` + name + `","ip":"` + ip +
+			`","mysql":{"host":"` + host + `","port":3306},"private_key":"` + key + `"}`
+	}
+	valid := entry(1, "卡恩", "10.0.0.1", "db1", "a.pem")
+
+	cases := []struct {
+		name    string
+		groups  string
+		wantErr string
+	}{
+		{"own database and key", valid + "," + entry(3, "希洛克", "10.0.0.3", "db3", "b.pem"), ""},
+		{"shared database and key", valid + "," + entry(3, "希洛克", "10.0.0.3", "db1", "a.pem"), ""},
+		{"shared key only", valid + "," + entry(3, "希洛克", "10.0.0.3", "db3", "a.pem"), "must not share a private key"},
+		{"duplicate id", valid + "," + entry(1, "希洛克", "10.0.0.3", "db3", "b.pem"), "more than once"},
+		{"zero id", entry(0, "卡恩", "10.0.0.1", "db1", "a.pem"), "id must be"},
+		{"no name", entry(1, " ", "10.0.0.1", "db1", "a.pem"), "name is required"},
+		{"no ip", entry(1, "卡恩", "", "db1", "a.pem"), "ip is required"},
+		{"no database", entry(1, "卡恩", "10.0.0.1", "", "a.pem"), "mysql.host is required"},
+		{"no key", entry(1, "卡恩", "10.0.0.1", "db1", ""), "private_key is required"},
+	}
+	for _, tc := range cases {
+		raw := `{"port":8000,"aes_key":"` + testAESKeyHex + `","server_groups":[` + tc.groups + `]}`
+		if err := os.WriteFile(filepath.Join(dir, "Config.json"), []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := LoadConfig(dir)
+		if tc.wantErr == "" && err != nil {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+		if tc.wantErr != "" && (!errors.Is(err, ErrInvalidServerGroup) || !strings.Contains(err.Error(), tc.wantErr)) {
+			t.Errorf("%s: err = %v, want %q", tc.name, err, tc.wantErr)
+		}
 	}
 }

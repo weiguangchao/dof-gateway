@@ -33,11 +33,13 @@ type AccountStore interface {
 
 // MySQLStore implements AccountStore against the DNF MySQL databases.
 type MySQLStore struct {
-	db *sql.DB
+	db   *sql.DB
+	addr string
 }
 
-// OpenMySQL opens a pooled MySQL connection to d_taiwan and pings it to verify connectivity.
-func OpenMySQL(ctx context.Context, cfg MySQLConfig) (*MySQLStore, error) {
+// OpenMySQL creates a MySQL connection pool for d_taiwan. Connections are made
+// on demand, so an unreachable server is only reported by Ping or a query.
+func OpenMySQL(cfg MySQLConfig) (*MySQLStore, error) {
 	mc := mysql.NewConfig()
 	mc.User = cfg.User
 	mc.Passwd = cfg.Password
@@ -58,15 +60,19 @@ func OpenMySQL(ctx context.Context, cfg MySQLConfig) (*MySQLStore, error) {
 	db.SetMaxIdleConns(dbMaxIdleConns)
 	db.SetConnMaxLifetime(dbConnMaxLife)
 
+	return &MySQLStore{db: db, addr: mc.Addr}, nil
+}
+
+// Ping verifies that the MySQL server is reachable.
+func (s *MySQLStore) Ping(ctx context.Context) error {
 	pingCtx, cancel := context.WithTimeout(ctx, dbConnectTimeout)
 	defer cancel()
 
-	if pingErr := db.PingContext(pingCtx); pingErr != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("ping mysql %s/%s: %w", mc.Addr, defaultDBName, pingErr)
+	if err := s.db.PingContext(pingCtx); err != nil {
+		return fmt.Errorf("ping mysql %s/%s: %w", s.addr, defaultDBName, err)
 	}
 
-	return &MySQLStore{db: db}, nil
+	return nil
 }
 
 // Close closes the underlying MySQL connection pool.

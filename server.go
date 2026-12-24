@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -44,6 +45,8 @@ const (
 	msgInvalidAccount = "账户密码错误!"
 	msgLoginKeyErr    = "登录失败!"
 	msgLoginEncrypt   = "登录失败"
+	msgGroupRequired  = "请选择大区! 如果没有大区选项, 请更新登录器"
+	msgGroupNotFound  = "大区不存在, 请重新选择!"
 )
 
 // apiError carries an exact client-facing message matching dof-gateway's Response.msg.
@@ -69,6 +72,8 @@ type UserLoginRequest struct {
 	Timestamp int64  `json:"timestamp"`
 	Nonce     string `json:"nonce"`
 	Hash      string `json:"hash"`
+	// ServerGroup is nil for launchers without server group support.
+	ServerGroup *int32 `json:"server_group,omitempty"`
 }
 
 type rawUserLoginRequest struct {
@@ -77,25 +82,34 @@ type rawUserLoginRequest struct {
 	Timestamp *int64  `json:"timestamp"`
 	Nonce     *string `json:"nonce"`
 	Hash      *string `json:"hash"`
+
+	ServerGroup *int32 `json:"server_group"`
 }
 
-// Server serves the dof-gateway HTTP API (/ping, /register, /login).
+// ServerGroup is a configured server group with its own account store.
+type ServerGroup struct {
+	ServerGroupConfig
+
+	Store AccountStore
+}
+
+// Server serves the dof-gateway HTTP API (/ping, /server_groups, /register, /login).
 type Server struct {
 	cfg    *Config
-	store  AccountStore
+	groups []ServerGroup
 	logger *slog.Logger
 	now    func() time.Time
 }
 
-// NewServer constructs a Server from validated config and an AccountStore.
-func NewServer(cfg *Config, store AccountStore, logger *slog.Logger) *Server {
+// NewServer constructs a Server from validated config and its server groups.
+func NewServer(cfg *Config, groups []ServerGroup, logger *slog.Logger) *Server {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
 
 	return &Server{
 		cfg:    cfg,
-		store:  store,
+		groups: groups,
 		logger: logger,
 		now:    time.Now,
 	}
@@ -112,18 +126,20 @@ func Run(ctx context.Context, dir string, logOut io.Writer) error {
 	}
 	logger.InfoContext(ctx, "配置与RSA私钥加载成功", "port", cfg.Port)
 
-	store, err := OpenMySQL(ctx, cfg.MySQL)
+	groups, err := openServerGroups(ctx, cfg, logger)
+	defer func() {
+		for _, group := range groups {
+			if closeErr := group.Store.Close(); closeErr != nil {
+				logger.WarnContext(ctx, "关闭MySQL连接池失败", "err", closeErr)
+			}
+		}
+	}()
 	if err != nil {
 		logger.ErrorContext(ctx, "连接MySQL失败", "err", err)
 		return err
 	}
-	defer func() {
-		if closeErr := store.Close(); closeErr != nil {
-			logger.WarnContext(ctx, "关闭MySQL连接池失败", "err", closeErr)
-		}
-	}()
 
-	srv := NewServer(cfg, store, logger)
+	srv := NewServer(cfg, groups, logger)
 
 	listenAddr := net.JoinHostPort("0.0.0.0", strconv.Itoa(int(cfg.Port)))
 	lc := net.ListenConfig{}
@@ -158,10 +174,47 @@ func Run(ctx context.Context, dir string, logOut io.Writer) error {
 	}
 }
 
-// Handler builds the HTTP router for /ping, /register, and /login.
+// openServerGroups opens the account store of every server group. An
+// unreachable database is fatal only when it is the only one, so that one
+// group being down does not take the others with it. The groups opened so far
+// are returned even on error; the caller closes them.
+func openServerGroups(ctx context.Context, cfg *Config, logger *slog.Logger) ([]ServerGroup, error) {
+	groups := make([]ServerGroup, 0, len(cfg.ServerGroups))
+	stores := make([]*MySQLStore, 0, len(cfg.ServerGroups))
+	for _, groupCfg := range cfg.ServerGroups {
+		store, err := OpenMySQL(groupCfg.MySQL)
+		if err != nil {
+			return groups, err
+		}
+		groups = append(groups, ServerGroup{ServerGroupConfig: groupCfg, Store: store})
+		stores = append(stores, store)
+	}
+
+	if len(stores) == 1 {
+		return groups, stores[0].Ping(ctx)
+	}
+
+	var wg sync.WaitGroup
+	for i, store := range stores {
+		wg.Go(func() {
+			group := groups[i]
+			if err := store.Ping(ctx); err != nil {
+				logger.WarnContext(ctx, "大区MySQL暂时无法连接", "server_group", group.ID, "name", group.Name, "err", err)
+				return
+			}
+			logger.InfoContext(ctx, "大区已就绪", "server_group", group.ID, "name", group.Name)
+		})
+	}
+	wg.Wait()
+
+	return groups, nil
+}
+
+// Handler builds the HTTP router for /ping, /server_groups, /register, and /login.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /ping", s.handlePing)
+	mux.HandleFunc("GET /server_groups", s.handleServerGroups)
 	mux.HandleFunc("POST /register", s.handleRegister)
 	mux.HandleFunc("POST /login", s.handleLogin)
 
@@ -219,6 +272,40 @@ func (s *Server) handlePing(w http.ResponseWriter, _ *http.Request) {
 	_, _ = w.Write([]byte("pang"))
 }
 
+// handleServerGroups lists the selectable server groups; the list is empty when none are configured.
+func (s *Server) handleServerGroups(w http.ResponseWriter, _ *http.Request) {
+	type item struct {
+		ID   int32  `json:"id"`
+		Name string `json:"name"`
+	}
+
+	items := make([]item, 0, len(s.groups))
+	for _, group := range s.groups {
+		if group.ID != 0 {
+			items = append(items, item{ID: group.ID, Name: group.Name})
+		}
+	}
+	writeJSONSuccess(w, items)
+}
+
+// findServerGroup resolves the requested server group. Launchers that send none
+// still work as long as there is only one group.
+func (s *Server) findServerGroup(id *int32) (*ServerGroup, error) {
+	if id == nil {
+		if len(s.groups) == 1 {
+			return &s.groups[0], nil
+		}
+		return nil, apiError{msg: msgGroupRequired}
+	}
+	for i := range s.groups {
+		if *id != 0 && s.groups[i].ID == *id {
+			return &s.groups[i], nil
+		}
+	}
+
+	return nil, apiError{msg: msgGroupNotFound}
+}
+
 func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	req, status, err := decodeUserLoginRequest(r)
 	if err != nil {
@@ -236,7 +323,13 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	username, err := s.register(r.Context(), req.Username, req.Password)
+	group, err := s.findServerGroup(req.ServerGroup)
+	if err != nil {
+		writeJSONError(w, err.Error())
+		return
+	}
+
+	username, err := s.register(r.Context(), group, req.Username, req.Password)
 	if err != nil {
 		writeJSONError(w, err.Error())
 		return
@@ -262,15 +355,21 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx := r.Context()
-
-	uid, err := s.login(ctx, req.Username, req.Password)
+	group, err := s.findServerGroup(req.ServerGroup)
 	if err != nil {
 		writeJSONError(w, err.Error())
 		return
 	}
 
-	loginKeyArg, err := GenerateLoginKey(s.cfg.RSAPrivate, uid)
+	ctx := r.Context()
+
+	uid, err := s.login(ctx, group, req.Username, req.Password)
+	if err != nil {
+		writeJSONError(w, err.Error())
+		return
+	}
+
+	loginKeyArg, err := GenerateLoginKey(group.RSAPrivate, uid)
 	if err != nil {
 		s.logger.WarnContext(ctx, "生成登录Token失败", "username", req.Username, "uid", uid, "err", err)
 		writeJSONError(w, msgLoginKeyErr)
@@ -284,12 +383,16 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.logger.InfoContext(ctx, "用户登录成功", "username", req.Username, "uid", uid)
-	writeJSONSuccess(w, map[string]string{
+	s.logger.InfoContext(ctx, "用户登录成功", "username", req.Username, "uid", uid, "server_group", group.ID)
+	data := map[string]string{
 		"login_key":    encLoginKey,
 		"combined_key": encCombinedKey,
 		"iv":           ivHex,
-	})
+	}
+	if group.IP != "" {
+		data["server_ip"] = group.IP
+	}
+	writeJSONSuccess(w, data)
 }
 
 func (s *Server) checkLoginRequestAuth(req UserLoginRequest) error {
@@ -297,14 +400,17 @@ func (s *Server) checkLoginRequestAuth(req UserLoginRequest) error {
 		"username": req.Username,
 		"password": req.Password,
 	}
+	if req.ServerGroup != nil {
+		params["server_group"] = strconv.FormatInt(int64(*req.ServerGroup), 10)
+	}
 
 	return s.CheckAuthParams(params, req.Timestamp, req.Nonce, req.Hash)
 }
 
-func (s *Server) register(ctx context.Context, username, password string) (string, error) {
-	s.logger.InfoContext(ctx, "开始注册用户", "username", username)
+func (s *Server) register(ctx context.Context, group *ServerGroup, username, password string) (string, error) {
+	s.logger.InfoContext(ctx, "开始注册用户", "username", username, "server_group", group.ID)
 
-	exists, err := s.store.UserExists(ctx, username)
+	exists, err := group.Store.UserExists(ctx, username)
 	if err != nil {
 		s.logger.WarnContext(ctx, "查询用户信息失败", "username", username, "err", err)
 		return "", apiError{msg: msgQueryUserErr}
@@ -316,13 +422,13 @@ func (s *Server) register(ctx context.Context, username, password string) (strin
 
 	passwordHash := md5Hex(password)
 
-	uid, err := s.store.CreateAccount(ctx, username, passwordHash)
+	uid, err := group.Store.CreateAccount(ctx, username, passwordHash)
 	if err != nil {
 		s.logger.WarnContext(ctx, "插入账号表失败", "username", username, "err", err)
 		return "", apiError{msg: msgCreateUserErr}
 	}
 
-	if initErr := s.store.InitUserData(ctx, uid); initErr != nil {
+	if initErr := group.Store.InitUserData(ctx, uid); initErr != nil {
 		s.logger.WarnContext(ctx, "初始化用户数据失败", "username", username, "uid", uid, "err", initErr)
 		return "", apiError{msg: msgCreateUserErr}
 	}
@@ -332,10 +438,10 @@ func (s *Server) register(ctx context.Context, username, password string) (strin
 	return username, nil
 }
 
-func (s *Server) login(ctx context.Context, username, password string) (int32, error) {
-	s.logger.InfoContext(ctx, "登录用户", "username", username)
+func (s *Server) login(ctx context.Context, group *ServerGroup, username, password string) (int32, error) {
+	s.logger.InfoContext(ctx, "登录用户", "username", username, "server_group", group.ID)
 
-	uid, found, err := s.store.FindUserByCredentials(ctx, username, md5Hex(password))
+	uid, found, err := group.Store.FindUserByCredentials(ctx, username, md5Hex(password))
 	if err != nil {
 		s.logger.WarnContext(ctx, "查询用户信息失败", "username", username, "err", err)
 		return 0, apiError{msg: msgQueryUserErr}
@@ -374,6 +480,8 @@ func decodeUserLoginRequest(r *http.Request) (UserLoginRequest, int, error) {
 		Timestamp: *raw.Timestamp,
 		Nonce:     *raw.Nonce,
 		Hash:      *raw.Hash,
+
+		ServerGroup: raw.ServerGroup,
 	}, http.StatusOK, nil
 }
 

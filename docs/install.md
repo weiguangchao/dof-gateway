@@ -97,6 +97,47 @@ diff <(openssl rsa -in privatekey.pem -pubout 2>/dev/null) publickey.pem
 - `mysql.password`：MySQL 密码。
 - `aes_key`：64 位十六进制字符串，对应 32 字节 AES-256 密钥。该值必须与登录器客户端保持一致，网关启动时会自动执行加解密自检。
 
+### 多大区配置
+
+一个网关可以管理多个大区，每个大区使用自己的数据库、密钥和游戏服务器。玩家在登录器中选择大区后再注册或登录，各大区的账号、密码和点券互不相通。
+
+用 `server_groups` 代替顶层的 `mysql`：
+
+```json
+{
+	"port": 8000,
+	"aes_key": "0e1a0dfd7c7d406cc3db4ca41017c46172cb94378962904a5039339c3fe5aade",
+	"server_groups": [
+		{
+			"id": 1,
+			"name": "卡恩",
+			"ip": "203.0.113.11",
+			"private_key": "cain.pem",
+			"mysql": { "host": "192.168.1.11", "port": 3306, "user": "game", "password": "uu5!^%jg" }
+		},
+		{
+			"id": 3,
+			"name": "希洛克",
+			"ip": "203.0.113.13",
+			"private_key": "siroco.pem",
+			"mysql": { "host": "192.168.1.13", "port": 3306, "user": "game", "password": "uu5!^%jg" }
+		}
+	]
+}
+```
+
+- `id`：大区编号，正整数且不能重复。登录器用它记住玩家的选择和账户，上线后不要修改。
+- `name`：登录器中显示的名称，按配置中的顺序排列。
+- `ip`：给玩家连接的游戏服务器 IP，通常是公网 IP。
+- `private_key`：该大区的私钥文件，相对路径以安装目录为准。
+- `mysql`：该大区的数据库，字段含义同上。
+
+每个大区按[在宿主机生成证书](#在宿主机生成证书)的方法各生成一对密钥，并把公钥以 `publickey.pem` 为名放到该大区游戏服务器的 `/home/neople/game`。登录 Token 只包含账号编号，而各数据库的编号都从同一个数开始，因此数据库不同的大区如果共用私钥，网关会拒绝启动。
+
+配置了 `server_groups` 后，顶层的 `mysql` 和 `privatekey.pem` 不再使用。配置多个大区时，某个大区的数据库连不上只影响该大区，恢复后无需重启网关。
+
+有两个及以上大区时，玩家必须使用支持大区选择的登录器，旧版会提示“请选择大区”。
+
 ## 控制网关
 
 执行控制命令前，先切换到安装目录 `/opt/dof-gateway`。`./GateRestart` 和 `./GateStop` 通过 `pgrep -f "./Gateway"` 查找进程，同一台宿主机上不要同时运行多个以 `./Gateway` 启动的实例。
@@ -146,6 +187,8 @@ curl -fsS http://127.0.0.1:8000/ping
 - `gateway.log` 出现 `配置加载失败` 且包含 `Config.json`：确认安装目录存在 `Config.json`，且文件内容为有效 JSON。
 - `gateway.log` 出现 `配置加载失败` 且包含 `invalid aes_key`：确认 `Config.json` 中的 `aes_key` 为 64 位有效十六进制字符串。
 - `gateway.log` 出现 `配置加载失败` 且包含 `privatekey.pem` 或 `invalid RSA private key PEM`：确认安装目录存在 `privatekey.pem`，且文件内容为宿主机生成的 2048 位 RSA 私钥。
+- `gateway.log` 出现 `配置加载失败` 且包含 `invalid server_groups`：按提示补全对应大区的字段。提示 `must not share a private key` 时，为数据库不同的大区分别生成私钥。
+- `gateway.log` 出现 `大区MySQL暂时无法连接`：检查该大区的 `mysql` 配置和数据库状态，其他大区不受影响。
 - `gateway.log` 出现 `连接MySQL失败`：检查 `Config.json` 中的 `mysql` 配置，确认宿主机可访问 MySQL 且 `d_taiwan` 数据库已存在。
 - `gateway.log` 输出 `配置与RSA私钥加载成功` 后进程直接退出，且未出现 `Gateway 已启动`：检查 `Config.json` 中的 `port` 是否已被其他进程占用，释放端口或修改 `port` 后重新运行 `./GateRestart`。
 - 运行 `./Gateway`、`./GateRestart` 或 `./GateStop` 时提示 `Permission denied`：在安装目录运行 `chmod +x Gateway GateRestart GateStop`。
