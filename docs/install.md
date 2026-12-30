@@ -15,7 +15,7 @@
 
 ## 从最新 Release 下载安装文件
 
-`Gateway` 启动时只从当前工作目录读取 `Config.json` 和 `privatekey.pem`。下文以 `/opt/dof-gateway` 作为安装目录。如果 `/opt/dof-gateway/Config.json` 已存在且需要保留，解压前先备份该文件。
+`Gateway` 启动时只从当前工作目录读取 `Config.json` 和 `privatekey.pem`。下文以 `/opt/dof-gateway` 作为安装目录。归档包仅包含可执行文件、启停脚本与配置模板 `Config.example.json`，升级解压不会覆盖宿主机已有的 `Config.json` 和密钥文件。
 
 1. 创建安装目录。
 
@@ -23,21 +23,26 @@
 mkdir -p /opt/dof-gateway
 ```
 
-2. 获取最新 Release 中 `dof-gateway-vX.Y.Z-linux-amd64.tar.gz` 的下载链接并下载到 `/tmp/dof-gateway.tar.gz`。如果宿主机无法直接访问 GitHub，从其他机器下载 [最新 Release](https://github.com/weiguangchao/dof-gateway/releases/latest) 中的 `dof-gateway-vX.Y.Z-linux-amd64.tar.gz`，上传到宿主机 `/tmp/dof-gateway.tar.gz` 后跳至第 3 步。
+2. 获取最新 Release 中 `dof-gateway-vX.Y.Z-linux-amd64.tar.gz` 与 `SHA256SUMS` 并校验完整性。如果宿主机无法直接访问 GitHub，从其他机器下载 [最新 Release](https://github.com/weiguangchao/dof-gateway/releases/latest) 中的归档包与 `SHA256SUMS`，上传到 `/tmp` 并完成校验后跳至第 3 步。
 
 ```bash
 url="$(curl -fsSL https://api.github.com/repos/weiguangchao/dof-gateway/releases/latest \
 	| grep -Eo 'https://[^"]+dof-gateway-v[0-9]+\.[0-9]+\.[0-9]+-linux-amd64\.tar\.gz' \
 	| head -n 1)"
 test -n "$url"
-curl -fsSL "$url" -o /tmp/dof-gateway.tar.gz
+archive="$(basename "$url")"
+curl -fsSL "$url" -o "/tmp/$archive"
+curl -fsSL "https://github.com/weiguangchao/dof-gateway/releases/latest/download/SHA256SUMS" -o /tmp/SHA256SUMS
+(cd /tmp && sha256sum -c SHA256SUMS)
 ```
 
-3. 将归档包解压到 `/opt/dof-gateway` 并删除临时压缩包。
+3. 将归档包解压到 `/opt/dof-gateway` 并删除临时文件。
 
 ```bash
-tar -xzf /tmp/dof-gateway.tar.gz -C /opt/dof-gateway
-rm -f /tmp/dof-gateway.tar.gz
+archive="$(awk '{print $2; exit}' /tmp/SHA256SUMS)"
+test -n "$archive"
+tar -xzf "/tmp/$archive" -C /opt/dof-gateway
+rm -f "/tmp/$archive" /tmp/SHA256SUMS
 ```
 
 4. 进入安装目录，确保 `Gateway`、`GateRestart` 和 `GateStop` 具有可执行权限。
@@ -49,7 +54,7 @@ chmod +x Gateway GateRestart GateStop
 
 ## 在宿主机生成证书
 
-不要复用归档包中可能附带的示例证书。RSA 密钥长度必须为 2048 位，其他长度会导致登录 Token 生成失败。
+RSA 密钥长度必须为 2048 位，其他长度会导致登录 Token 生成失败。升级已有环境时如无需轮换密钥，可跳过本节。
 
 1. 在安装目录删除已有密钥文件，使用 `openssl` 生成新的 2048 位 RSA 私钥 `privatekey.pem` 和公钥 `publickey.pem`，并将私钥权限限制为 `600`。
 
@@ -72,6 +77,12 @@ diff <(openssl rsa -in privatekey.pem -pubout 2>/dev/null) publickey.pem
 3. 将新生成的 `/opt/dof-gateway/publickey.pem` 复制到 DNF 服务端读取公钥的目录 (`/home/neople/game`)，确保服务端与网关使用同一套密钥对。
 
 ## 配置 `Config.json`
+
+首次安装先从模板复制生成 `/opt/dof-gateway/Config.json`（升级时保留已有 `Config.json` 即可）：
+
+```bash
+cp -n /opt/dof-gateway/Config.example.json /opt/dof-gateway/Config.json
+```
 
 编辑 `/opt/dof-gateway/Config.json`，填入目标环境的监听端口、MySQL 连接信息和 AES 密钥。
 

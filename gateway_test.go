@@ -367,17 +367,26 @@ func TestLoadConfigPKCS8AndPKCS1(t *testing.T) {
 	}
 }
 
-func TestLoadRepoConfigAndKeys(t *testing.T) {
+func TestLoadExampleConfigAndKeys(t *testing.T) {
 	t.Parallel()
 
-	cfg, err := LoadConfig(".")
+	exampleBytes, err := os.ReadFile("Config.example.json")
 	if err != nil {
-		t.Fatalf("LoadConfig(.): %v", err)
+		t.Fatalf("read Config.example.json: %v", err)
 	}
 
-	pubPEM, err := os.ReadFile("publickey.pem")
+	_, pkcs8PEM, _, pubPEM := mustGenerateTestKey(t)
+	dir := t.TempDir()
+	if err = os.WriteFile(filepath.Join(dir, "Config.json"), exampleBytes, 0o600); err != nil {
+		t.Fatalf("write Config.json: %v", err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, "privatekey.pem"), pkcs8PEM, 0o600); err != nil {
+		t.Fatalf("write privatekey.pem: %v", err)
+	}
+
+	cfg, err := LoadConfig(dir)
 	if err != nil {
-		t.Fatalf("read publickey.pem: %v", err)
+		t.Fatalf("LoadConfig(%s): %v", dir, err)
 	}
 
 	const uid int32 = 18000001

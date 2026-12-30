@@ -313,7 +313,7 @@ const readCommits = async (range) => {
     range,
   ]);
   return output
-    .split("\n")
+    .split(/\r?\n/u)
     .filter(Boolean)
     .map((line) => {
       const [sha = "", subject = "", authorName = ""] = line.split("\u001F");

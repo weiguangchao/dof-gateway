@@ -3,3 +3,5 @@
 /dist
 /Gateway
 gateway.log
+Config.json
+*.pem
