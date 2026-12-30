@@ -36,7 +36,7 @@ make lint
 
 ## 运行
 
-在包含 `Config.json` 和 `privatekey.pem` 的目录下运行：
+首次运行前从 `Config.example.json` 复制并编辑 `Config.json`，再生成 `privatekey.pem` / `publickey.pem`。在包含 `Config.json` 和 `privatekey.pem` 的目录下运行：
 
 ```bash
 ./Gateway

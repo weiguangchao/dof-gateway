@@ -24,10 +24,15 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
-      - name: Check version tag
+          persist-credentials: false
+      - name: Check version tag and branch
         run: |
           if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::tag $VERSION must match vX.Y.Z"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::tag $VERSION ($GITHUB_SHA) must point to a commit on origin/main"
             exit 1
           fi
       - uses: actions/setup-go@v7.1.0
@@ -53,10 +58,9 @@ jobs:
           install -m 0755 dist/linux_amd64/Gateway "$stage/Gateway"
           install -m 0755 GateRestart "$stage/GateRestart"
           install -m 0755 GateStop "$stage/GateStop"
-          install -m 0644 Config.json "$stage/Config.json"
-          install -m 0600 privatekey.pem "$stage/privatekey.pem"
-          install -m 0644 publickey.pem "$stage/publickey.pem"
-          tar -czf "$ARCHIVE" -C "$stage" Gateway GateRestart GateStop Config.json privatekey.pem publickey.pem
+          install -m 0644 Config.example.json "$stage/Config.example.json"
+          tar -czf "$ARCHIVE" -C "$stage" Gateway GateRestart GateStop Config.example.json
+          sha256sum "$ARCHIVE" > SHA256SUMS
           rm -rf "$stage"
       - name: Write release notes
         id: notes
@@ -88,5 +92,7 @@ jobs:
           name: DOF Gateway ${{ env.VERSION }}
           generate_release_notes: ${{ hashFiles('release-notes.md') == '' }}
           body_path: ${{ hashFiles('release-notes.md') != '' && 'release-notes.md' || '' }}
-          files: ${{ env.ARCHIVE }}
+          files: |
+            ${{ env.ARCHIVE }}
+            SHA256SUMS
           fail_on_unmatched_files: true
